@@ -50,7 +50,7 @@ export type FormatOption = {
   qualities: Quality[]
 }
 
-export type SourceInfo = { codec: string; bitrate: number; sampleRate: number }
+export type SourceInfo = { codec: string; bitrate: number; sampleRate: number; mime?: string }
 
 export type PlaylistEntry = {
   id: string

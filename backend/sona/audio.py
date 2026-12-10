@@ -317,6 +317,37 @@ def build_export_args(src: Path, dst: Path, spec: ExportSpec, source_codec: str)
     return args
 
 
+# Copies de pré-écoute pour les WebViews qui ne lisent pas la source (souvent WebM/Opus) : rapides à produire.
+PREVIEW_FORMATS: dict[str, list[str]] = {
+    "m4a": ["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"],
+    "ogg": ["-c:a", "libopus", "-b:a", "128k"],
+    "wav": ["-c:a", "pcm_s16le"],
+}
+_CONTAINER_MIME = {".webm": "audio/webm", ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".mp3": "audio/mpeg",
+                   ".opus": "audio/ogg", ".ogg": "audio/ogg", ".flac": "audio/flac", ".wav": "audio/wav"}
+_CODEC_PARAM = {"opus": "opus", "vorbis": "vorbis", "aac": "mp4a.40.2", "flac": "flac"}
+
+
+def source_mime(path: Path, codec: str) -> str:
+    """Type MIME complet de la source, pour `canPlayType` côté interface (« audio/webm; codecs="opus" »)."""
+    container = _CONTAINER_MIME.get(path.suffix.lower())
+    if not container:
+        return ""
+    param = _CODEC_PARAM.get(codec)
+    return f'{container}; codecs="{param}"' if param else container
+
+
+def make_preview(src: Path, dst: Path, fmt: str, token: CancelToken | None = None) -> Path:
+    """Copie de pré-écoute (atomique : fichier temporaire puis renommage)."""
+    if fmt not in PREVIEW_FORMATS:
+        raise InvalidInput("Format de pré-écoute inconnu.")
+    tmp = dst.with_name(dst.stem + ".part" + dst.suffix)
+    _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(src),
+          "-map", "0:a:0", "-vn", *PREVIEW_FORMATS[fmt], str(tmp)], timeout=900, token=token)
+    tmp.replace(dst)
+    return dst
+
+
 def export(
     src: Path,
     dst: Path,

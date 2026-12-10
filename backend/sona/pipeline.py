@@ -136,7 +136,8 @@ class Track:
             codec = self.probe.codec
             state.update(
                 duration=self.probe.duration,
-                source={"codec": codec, "bitrate": self.probe.bitrate, "sampleRate": self.probe.sample_rate},
+                source={"codec": codec, "bitrate": self.probe.bitrate, "sampleRate": self.probe.sample_rate,
+                        "mime": audio.source_mime(self.source, codec) if self.source else ""},
                 peaks=self.peaks,
                 suggestions=[s.__dict__ for s in self.suggestions],
                 hasCover=self.cover_path.exists(),

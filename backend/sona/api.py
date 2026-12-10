@@ -464,12 +464,28 @@ def create_app(
         get_track(track_id)
         return sse(track_id)
 
+    preview_locks: dict[str, threading.Lock] = {}
+
     @app.get("/api/tracks/{track_id}/audio")
-    async def track_audio(track_id: str) -> FileResponse:
+    async def track_audio(track_id: str, format: str | None = None) -> FileResponse:  # noqa: A002
+        """La source telle quelle ; avec `format`, une copie transcodée pour une WebView qui ne la lit pas."""
         track = get_track(track_id)
         if not track.source or not track.source.exists():
             raise HTTPException(409, "L'audio n'est pas encore prêt.")
-        return FileResponse(track.source, media_type=_MEDIA_TYPES.get(track.source.suffix, "application/octet-stream"))
+        if format is None:
+            return FileResponse(track.source, media_type=_MEDIA_TYPES.get(track.source.suffix, "application/octet-stream"))
+        if format not in audio.PREVIEW_FORMATS:
+            raise InvalidInput("Format de pré-écoute inconnu.")
+        path = track.dir / f"preview.{format}"
+        source = track.source
+
+        def ensure() -> None:
+            with preview_locks.setdefault(f"{track_id}:{format}", threading.Lock()):
+                if not path.exists():
+                    audio.make_preview(source, path, format)
+
+        await asyncio.to_thread(ensure)
+        return FileResponse(path, media_type=_MEDIA_TYPES[path.suffix])
 
     peaks_locks: dict[str, threading.Lock] = {}
 

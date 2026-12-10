@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { audioUrl, coverUrl } from '../api'
+import { browserCanPlay, previewFormat } from '../lib/preview'
 import { coverProxyUrl, effectiveCover, exportCoverUrl } from '../lib/match'
 import { useAccent } from '../hooks/useAccent'
 import { isTextEntry, modalOpen, useHotkeys } from '../hooks/useHotkeys'
@@ -59,7 +60,9 @@ export function TrackEditor(props: Props) {
   useEffect(() => onBackdrop(cover), [cover, onBackdrop])
 
   const bounds = useMemo(() => ({ ...range, fadeIn, fadeOut, loop }), [range.start, range.end, fadeIn, fadeOut, loop]) // eslint-disable-line react-hooks/exhaustive-deps
-  const player = usePlayer(ready ? audioUrl(id) : null, bounds)
+  // WebView qui ne lit pas la source (WebKitGTK…) : le serveur fournit une copie lisible.
+  const fallback = useMemo(() => previewFormat(browserCanPlay, state.source?.mime ?? ''), [state.source?.mime])
+  const player = usePlayer(ready ? audioUrl(id, fallback) : null, bounds)
 
   const setStart = (t: number) => {
     if (!(t >= 0 && t < range.end - 0.1)) return false

@@ -94,7 +94,7 @@ export type ExportBody = {
 export const createExport = (trackId: string, body: ExportBody) =>
   post<{ id: string }>(`/api/tracks/${trackId}/export`, body)
 
-export const audioUrl = (id: string) => `/api/tracks/${id}/audio`
+export const audioUrl = (id: string, format?: string | null) => `/api/tracks/${id}/audio${format ? `?format=${format}` : ''}`
 export const coverUrl = (id: string) => `/api/tracks/${id}/cover`
 export const exportFileUrl = (id: string) => `/api/exports/${id}/file`
 export const exportLrcUrl = (id: string) => `/api/exports/${id}/lrc`
