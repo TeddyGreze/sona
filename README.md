@@ -1,37 +1,79 @@
 # Musique
 
-Collez un lien (YouTube, YouTube Music, SoundCloud, TikTok, Instagram, X, Twitch…) : l'outil récupère la meilleure
-piste audio, affiche sa forme d'onde, vous laisse couper l'intro et l'outro d'un clip, puis exporte un fichier
-tagué (titre, artiste, album, pochette carrée).
+Une petite application locale pour récupérer l'audio d'une vidéo ou d'un son en ligne, couper ce qui
+dépasse et l'exporter proprement tagué. Collez un lien, ajustez, exportez.
 
-Tout tourne en local, sur `127.0.0.1`.
+![Éditeur d'une piste en mode sombre : pochette, correspondance Apple Music, forme d'onde avec la sélection, fondus et réglages d'export](docs/images/interface-sombre.webp)
+
+## Fonctionnalités
+
+- **Liens et recherche** : YouTube, YouTube Music, SoundCloud, TikTok, Instagram, X, Twitch… (via
+  [yt-dlp](https://github.com/yt-dlp/yt-dlp)), ou une recherche par titre directement dans le champ.
+- **Découpe précise** : forme d'onde zoomable, poignées au centième de seconde, fondus, pré-écoute du début
+  et de la fin, annuler et rétablir. Suggestions automatiques : silences, chapitres, segments hors musique
+  (SponsorBlock).
+- **Métadonnées** : titre, artiste, album, pochette carrée en haute définition, retrouvés sur MusicBrainz ou
+  Apple Music en un clic ; paroles synchronisées intégrées ou en `.lrc`.
+- **Formats** : MP3, M4A, Opus, Ogg, FLAC, WAV, ou copie du flux d'origine sans ré-encodage. Volume homogène
+  en option (ReplayGain ou normalisation).
+- **Plusieurs pistes** : file d'attente, playlists, export en `.zip` ou directement dans un dossier.
+- **Local et discret** : tout tourne sur `127.0.0.1`, interface en clair et en sombre.
 
 ## Installation
 
-Prérequis : [uv](https://docs.astral.sh/uv/), Node.js 20+ et ffmpeg.
+Il faut [uv](https://docs.astral.sh/uv/) (Python et ses dépendances), [Node.js](https://nodejs.org/) 20 ou
+plus récent, et [ffmpeg](https://ffmpeg.org/).
+
+**Windows**
 
 ```powershell
-winget install astral-sh.uv OpenJS.NodeJS.LTS Gyan.FFmpeg   # si besoin
-uv sync                                  # Python, yt-dlp et dépendances
-npm --prefix frontend ci                 # interface
-npm --prefix frontend run build          # compile l'interface dans backend/music/static
+winget install astral-sh.uv OpenJS.NodeJS.LTS Gyan.FFmpeg
 ```
+
+**macOS** (avec [Homebrew](https://brew.sh/))
+
+```sh
+brew install uv node ffmpeg
+```
+
+**Linux** (Debian, Ubuntu ; adaptez le gestionnaire de paquets ailleurs)
+
+```sh
+curl -LsSf https://astral.sh/uv/install.sh | sh
+sudo apt install ffmpeg nodejs npm   # si la version de Node.js est inférieure à 20, installez-la depuis nodejs.org
+```
+
+Puis, dans tous les cas :
+
+```sh
+git clone https://github.com/TeddyGreze/NOM_DU_REPO.git
+cd NOM_DU_REPO
+uv sync                           # Python, yt-dlp et dépendances
+npm --prefix frontend ci          # dépendances de l'interface
+npm --prefix frontend run build   # compile l'interface
+```
+
+L'application est développée et testée sous Windows 11. macOS et Linux sont pris en charge par le code
+(dossiers de données, permissions), mais moins éprouvés : n'hésitez pas à signaler un problème.
 
 ## Lancement
 
-```powershell
+```sh
 uv run music
 ```
 
-La commande vérifie ffmpeg, ffprobe, yt-dlp et le runtime JavaScript, explique comment installer ce qui manque,
-puis ouvre le navigateur. Options : `--no-browser`, variable `MUSIC_PORT` (8765 par défaut),
+La commande vérifie ffmpeg, ffprobe, yt-dlp et Node.js, explique comment installer ce qui manque, puis ouvre
+le navigateur sur http://127.0.0.1:8765. Options : `--no-browser`, variable `MUSIC_PORT` (8765 par défaut),
 `MUSIC_SPONSORBLOCK=0` pour ne jamais interroger SponsorBlock.
+
+Réglages, cookies éventuels et clé AcoustID restent hors du dépôt : `%LOCALAPPDATA%\Musique` sous Windows,
+`~/Library/Application Support/Musique` sous macOS, `~/.local/share/musique` sous Linux.
 
 ## Mettre à jour yt-dlp
 
 Les plateformes changent souvent ; si un lien qui marchait échoue, commencez par :
 
-```powershell
+```sh
 uv sync --upgrade-package yt-dlp
 ```
 
@@ -65,19 +107,6 @@ Concurrence réglable : `MUSIC_WORKERS` (3 analyses/téléchargements simultané
 fondu ; la coupe se cale alors sur les trames audio, à ~20 ms près). Exporter en FLAC ou WAV depuis une source
 compressée n'améliore pas la qualité : l'interface le dit.
 
-## Développement
-
-```powershell
-uv run pytest                    # tests backend (ajoutez -m network pour les tests en ligne)
-npm --prefix frontend test       # tests frontend
-$env:MUSIC_DEV=1; uv run music --no-browser   # API sur :8765, autorise l'origine de dev :5173
-npm --prefix frontend run dev                 # interface avec rechargement à chaud sur :5173 (proxy vers l'API)
-```
-
-Architecture : `backend/music` (FastAPI ; `extract` = yt-dlp en bibliothèque, `audio` = ffmpeg, `tags` = mutagen,
-`smart` = suggestions, `pipeline` = orchestration, `api` = routes + SSE) et `frontend/src` (React + TypeScript).
-La conception est décrite dans `docs/specs/`.
-
 ## Sécurité
 
 L'outil est conçu pour un seul utilisateur, sur sa propre machine :
@@ -105,4 +134,30 @@ Ne l'exposez pas sur Internet : il n'a ni comptes ni quotas.
   l'interface affiche un compte à rebours.
 - Les directs ne sont pas pris en charge, ni les contenus de plus de 4 heures.
 
-Usage personnel : respectez les droits des contenus que vous téléchargez.
+## Développement
+
+```powershell
+uv run pytest                    # tests backend (ajoutez -m network pour les tests en ligne)
+npm --prefix frontend test       # tests frontend
+$env:MUSIC_DEV=1; uv run music --no-browser   # API sur :8765, autorise l'origine de dev :5173
+npm --prefix frontend run dev                 # interface avec rechargement à chaud sur :5173 (proxy vers l'API)
+```
+
+Architecture : `backend/music` (FastAPI ; `extract` = yt-dlp en bibliothèque, `audio` = ffmpeg, `tags` = mutagen,
+`smart` = suggestions, `pipeline` = orchestration, `api` = routes + SSE) et `frontend/src` (React + TypeScript).
+La conception est décrite dans `docs/specs/`.
+
+## Usage et droits d'auteur
+
+Cet outil est destiné à un usage personnel. Téléchargez uniquement des contenus que vous avez le droit de
+conserver : vos propres créations, des œuvres sous licence libre ou dans le domaine public, ou des copies
+privées autorisées par la loi de votre pays. Respectez les conditions d'utilisation des plateformes et les
+droits des artistes.
+
+## Licence
+
+[MIT](LICENSE) © 2026 Teddy Greze.
+
+La capture d'écran montre « Monkeys Spinning Monkeys » de Kevin MacLeod
+([incompetech.com](https://incompetech.com)), sous licence
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
