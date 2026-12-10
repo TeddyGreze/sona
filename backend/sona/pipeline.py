@@ -505,6 +505,9 @@ class BatchItem:
     file: Path | None = None
     lrc: Path | None = None
     loudness: dict[str, Any] | None = None
+    # Nom avant la numérotation des doublons du lot : l'enregistrement dans un dossier numérote une seule fois,
+    # face au contenu réel du dossier (« (2) », « (3) »… et jamais « (2) (2) »).
+    base_name: str = ""
 
     def public(self) -> dict[str, Any]:
         state: dict[str, Any] = {

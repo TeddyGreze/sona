@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hmac
 import os
 import time
 import json
@@ -14,14 +15,14 @@ from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import audio, covers, doctor, extract, metadata, netguard, updater
+from . import audio, covers, desktop, doctor, extract, metadata, netguard, updater
 from .cache import Cache
 from .config import Settings
 from .jobs import JobStore
@@ -34,6 +35,7 @@ from .pipeline import (
     Track,
     assign_names,
     build_zip,
+    output_name,
     prepare_track,
     resolve_quality,
     run_batch,
@@ -156,6 +158,18 @@ class CookieSettingsBody(BaseModel):
 class SettingsBody(BaseModel):
     cookies: CookieSettingsBody | None = None
     metadata: MetadataSettingsBody | None = None
+
+
+class DesktopSaveBody(BaseModel):
+    kind: Literal["export", "exportLrc", "batchFile", "batchLrc", "zip"]
+    id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    index: int | None = Field(default=None, ge=0)
+    path: str = Field(min_length=1, max_length=4096)
+
+
+class DesktopFolderBody(BaseModel):
+    batchId: str = Field(pattern=r"^[0-9a-f]{32}$")
+    dir: str = Field(min_length=1, max_length=4096)
 
 
 class CookieFileBody(BaseModel):
@@ -559,11 +573,12 @@ def create_app(
             requests.append(req)
         ext = requests[0].fmt
         names = assign_names([r.meta for r in requests], ext, body.numbered)
+        bases = names if body.numbered else [output_name(r.meta, ext) for r in requests]
         job = store.create("batch")
         job.payload = Batch(
             items=[
-                BatchItem(track_id=i.trackId, track=t, request=r, name=n)
-                for i, t, r, n in zip(body.items, tracks, requests, names, strict=True)
+                BatchItem(track_id=i.trackId, track=t, request=r, name=n, base_name=b)
+                for i, t, r, n, b in zip(body.items, tracks, requests, names, bases, strict=True)
             ],
             dir=cache.new_dir(job.id),
         )
@@ -665,6 +680,81 @@ def create_app(
             path, filename=path.name, media_type="application/zip", content_disposition_type="attachment",
             background=BackgroundTask(path.unlink, missing_ok=True),
         )
+
+    # Enregistrement natif (application de bureau uniquement) : voir desktop.py.
+    def require_desktop(request: Request) -> None:
+        if not settings.desktop_token:
+            raise HTTPException(404, "Not Found")
+        given = request.headers.get(desktop.TOKEN_HEADER, "")
+        if not hmac.compare_digest(given.encode(), settings.desktop_token.encode()):
+            raise HTTPException(403, "Réservé à l'application de bureau.")
+
+    def ready_file(path: Path | None, missing: str) -> Path:
+        if not path or not path.exists():
+            raise HTTPException(404, missing)
+        return path
+
+    def batch_item(batch: Batch, index: int | None):
+        if index is None or not 0 <= index < len(batch.items):
+            raise HTTPException(404, "Fichier inconnu.")
+        return batch.items[index]
+
+    # Le contrôle passe avant la lecture du corps : sans jeton, rien ne trahit l'existence de ces routes.
+    @app.post("/api/desktop/save", dependencies=[Depends(require_desktop)])
+    async def desktop_save(body: DesktopSaveBody) -> dict[str, str]:
+        dest = desktop.target_file(body.path)
+        not_ready, no_lyrics = "Le fichier n'est pas prêt.", "Pas de paroles synchronisées pour ce fichier."
+        temporary = False
+        if body.kind in ("export", "exportLrc"):
+            export = get_export(body.id)
+            if export.status != "done":
+                raise HTTPException(409, not_ready)
+            src = ready_file(export.file, not_ready) if body.kind == "export" else ready_file(export.lrc, no_lyrics)
+        else:
+            batch = get_batch(body.id)
+            cache.touch(body.id)
+            if body.kind == "zip":
+                if batch.status == "running":
+                    raise HTTPException(409, "Le lot n'est pas terminé.")
+                src, temporary = await asyncio.to_thread(build_zip, batch), True
+            else:
+                item = batch_item(batch, body.index)
+                if item.status != "done":
+                    raise HTTPException(409, not_ready)
+                src = ready_file(item.file, not_ready) if body.kind == "batchFile" else ready_file(item.lrc, no_lyrics)
+        try:
+            await asyncio.to_thread(desktop.copy_atomic, src, dest)
+        except OSError as exc:
+            raise InvalidInput("Impossible d'écrire à cet emplacement.") from exc
+        finally:
+            if temporary:
+                src.unlink(missing_ok=True)
+        return {"path": str(dest), "name": dest.name}
+
+    @app.post("/api/desktop/save-folder", dependencies=[Depends(require_desktop)])
+    async def desktop_save_folder(body: DesktopFolderBody) -> dict[str, object]:
+        folder = desktop.target_dir(body.dir)
+        batch = get_batch(body.batchId)
+        cache.touch(body.batchId)
+
+        def write_all() -> list[str]:
+            saved = []
+            for item in batch.items:
+                if item.status != "done" or not item.file or not item.file.exists():
+                    continue
+                name = desktop.free_name(folder, item.base_name or item.name)
+                desktop.copy_atomic(item.file, folder / name)
+                saved.append(name)
+                if item.lrc and item.lrc.exists():
+                    lrc = desktop.free_name(folder, name.rsplit(".", 1)[0] + ".lrc")
+                    desktop.copy_atomic(item.lrc, folder / lrc)
+            return saved
+
+        try:
+            saved = await asyncio.to_thread(write_all)
+        except OSError as exc:
+            raise InvalidInput("Impossible d'écrire dans ce dossier.") from exc
+        return {"saved": saved, "dir": str(folder)}
 
     if STATIC_DIR.is_dir():
         app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

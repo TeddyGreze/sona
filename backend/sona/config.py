@@ -45,6 +45,8 @@ class Settings:
     encoders: int = field(default_factory=lambda: int(_env("ENCODERS", "2")))
     # Mode développement (Vite sur :5173) : autorise cette origine en écriture. Jamais par défaut.
     dev: bool = field(default_factory=lambda: _env("DEV", "0") == "1")
+    # Jeton secret posé par l'application de bureau ; vide = routes d'enregistrement natif absentes.
+    desktop_token: str = field(default_factory=lambda: _env("DESKTOP_TOKEN", ""), repr=False)
     sponsorblock: bool = field(default_factory=lambda: _env("SPONSORBLOCK", "1") != "0")
 
 
