@@ -32,3 +32,4 @@ markers = ["network: tests nécessitant Internet"]
 addopts = "-m 'not network'"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["ignore::DeprecationWarning:fastapi.testclient", "ignore:Using `httpx` with `starlette.testclient`"]

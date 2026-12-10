@@ -116,3 +116,24 @@ def test_quality_options_offer_original_only_when_codec_matches():
 def test_lossless_formats_carry_honest_note_for_lossy_source():
     assert "aucun gain" in formats.format_note("flac", "opus")
     assert formats.format_note("mp3", "opus") == ""
+
+
+def test_ensure_audio_only_strips_video(tmp_path):
+    import subprocess
+
+    src = tmp_path / "source.mp4"
+    subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+         "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:d=3",
+         "-f", "lavfi", "-i", "sine=f=440:r=44100:d=3",
+         "-c:v", "libx264", "-c:a", "aac", "-shortest", str(src)],
+        check=True,
+    )
+    out = audio.ensure_audio_only(src)
+    assert out != src and out.suffix == ".m4a"
+    assert not audio.has_video(out)
+    assert audio.probe(out).codec == "aac"
+
+
+def test_ensure_audio_only_keeps_pure_audio(opus_source):
+    assert audio.ensure_audio_only(opus_source) == opus_source

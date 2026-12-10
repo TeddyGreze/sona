@@ -82,6 +82,34 @@ def probe(path: Path) -> Probe:
     )
 
 
+def has_video(path: Path) -> bool:
+    res = _run(["ffprobe", "-v", "error", "-select_streams", "V", "-show_entries", "stream=index", "-of", "csv=p=0", str(path)])
+    return bool(res.stdout.strip())
+
+
+# Conteneur lisible par les navigateurs pour chaque codec audio courant.
+_AUDIO_CONTAINERS = {"aac": ".m4a", "alac": ".m4a", "opus": ".webm", "vorbis": ".webm", "mp3": ".mp3", "flac": ".flac"}
+
+
+def ensure_audio_only(path: Path) -> Path:
+    """Si la source contient de la vidéo (TikTok, Instagram…), n'en garde que l'audio, sans ré-encodage."""
+    if not has_video(path):
+        return path
+    codec = probe(path).codec
+    ext = _AUDIO_CONTAINERS.get(codec)
+    dst = path.with_name(f"audio{ext or '.flac'}")
+    codec_args = ["-c:a", "copy"] if ext else ["-c:a", "flac"]
+    res = _run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(path),
+         "-map", "0:a:0", "-vn", *codec_args, str(dst)],
+        timeout=600,
+    )
+    if res.returncode != 0:
+        raise AudioError("Impossible d'extraire la piste audio.")
+    path.unlink(missing_ok=True)
+    return dst
+
+
 def compute_peaks(path: Path, buckets: int = 1600) -> list[float]:
     """Enveloppe (max absolu par tranche, 0..1) calculée sur un mixage mono 8 kHz."""
     res = _run(
