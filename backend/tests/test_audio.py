@@ -1,7 +1,7 @@
 import pytest
 
-from music import audio, formats
-from music.validation import InvalidInput
+from sona import audio, formats
+from sona.validation import InvalidInput
 
 from .conftest import decode_pcm, rms
 

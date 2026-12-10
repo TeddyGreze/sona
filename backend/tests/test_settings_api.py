@@ -2,10 +2,10 @@ import json
 
 from fastapi.testclient import TestClient
 
-from music import extract
-from music.api import create_app
-from music.config import Settings
-from music.userdata import UserData
+from sona import extract
+from sona.api import create_app
+from sona.config import Settings
+from sona.userdata import UserData
 
 from .test_api import client, events, ready_track  # noqa: F401 (fixture)
 from .test_userdata import COOKIES

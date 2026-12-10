@@ -59,15 +59,15 @@ L'application est développée et testée sous Windows 11. macOS et Linux sont p
 ## Lancement
 
 ```sh
-uv run music
+uv run sona
 ```
 
 La commande vérifie ffmpeg, ffprobe, yt-dlp et Node.js, explique comment installer ce qui manque, puis ouvre
-le navigateur sur http://127.0.0.1:8765. Options : `--no-browser`, variable `MUSIC_PORT` (8765 par défaut),
-`MUSIC_SPONSORBLOCK=0` pour ne jamais interroger SponsorBlock.
+le navigateur sur http://127.0.0.1:8765. Options : `--no-browser`, variable `SONA_PORT` (8765 par défaut),
+`SONA_SPONSORBLOCK=0` pour ne jamais interroger SponsorBlock.
 
-Réglages, cookies éventuels et clé AcoustID restent hors du dépôt : `%LOCALAPPDATA%\Musique` sous Windows,
-`~/Library/Application Support/Musique` sous macOS, `~/.local/share/musique` sous Linux.
+Réglages, cookies éventuels et clé AcoustID restent hors du dépôt : `%LOCALAPPDATA%\Musique` sous Windows
+(nom d'origine du projet, conservé), `~/Library/Application Support/Sona` sous macOS, `~/.local/share/sona` sous Linux.
 
 ## Mettre à jour yt-dlp
 
@@ -100,7 +100,7 @@ la volée ou cochez des pistes dans une playlist : une file d'attente apparaît.
 Cliquez sur une piste pour ajuster sa découpe, ses fondus ou ses métadonnées ; les réglages d'export (format,
 qualité, pochette, coupe automatique, numérotation) s'appliquent au reste du lot. Le lot se récupère en `.zip`
 ou, sur Chrome et Edge, directement dans un dossier de votre choix. Une piste en erreur n'arrête jamais les autres.
-Concurrence réglable : `MUSIC_WORKERS` (3 analyses/téléchargements simultanés) et `MUSIC_ENCODERS`
+Concurrence réglable : `SONA_WORKERS` (3 analyses/téléchargements simultanés) et `SONA_ENCODERS`
 (2 conversions simultanées). Les Mix YouTube sont limités à leurs 25 premières pistes.
 
 **Qualité.** « Original, sans ré-encodage » copie le flux source tel quel (proposé quand le format le permet et sans
@@ -139,11 +139,11 @@ Ne l'exposez pas sur Internet : il n'a ni comptes ni quotas.
 ```powershell
 uv run pytest                    # tests backend (ajoutez -m network pour les tests en ligne)
 npm --prefix frontend test       # tests frontend
-$env:MUSIC_DEV=1; uv run music --no-browser   # API sur :8765, autorise l'origine de dev :5173
+$env:SONA_DEV=1; uv run sona --no-browser   # API sur :8765, autorise l'origine de dev :5173
 npm --prefix frontend run dev                 # interface avec rechargement à chaud sur :5173 (proxy vers l'API)
 ```
 
-Architecture : `backend/music` (FastAPI ; `extract` = yt-dlp en bibliothèque, `audio` = ffmpeg, `tags` = mutagen,
+Architecture : `backend/sona` (FastAPI ; `extract` = yt-dlp en bibliothèque, `audio` = ffmpeg, `tags` = mutagen,
 `smart` = suggestions, `pipeline` = orchestration, `api` = routes + SSE) et `frontend/src` (React + TypeScript).
 La conception est décrite dans `docs/specs/`.
 

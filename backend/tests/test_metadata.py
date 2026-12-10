@@ -4,8 +4,8 @@ import time
 import httpx
 import pytest
 
-from music import metadata
-from music.metadata import Candidate, Http, RateLimiter, score_candidate
+from sona import metadata
+from sona.metadata import Candidate, Http, RateLimiter, score_candidate
 
 ITUNES = {"results": [
     {"trackId": 269573303, "trackName": "Thriller", "artistName": "Michael Jackson", "collectionName": "Thriller",
@@ -46,7 +46,7 @@ def test_user_agent_is_explicit_and_generic():
     http, seen = make_http(router)
     metadata.itunes_search(http, "michael jackson thriller")
     ua = seen[0].headers["user-agent"]
-    assert ua.startswith("Musique/") and "@" not in ua
+    assert ua.startswith("Sona/") and "@" not in ua
 
 
 def test_itunes_parsing_and_hd_cover_capped_at_1200():
@@ -151,7 +151,7 @@ def test_acoustid_lookup_prefers_album_and_adds_year():
     assert c.cover == "https://coverartarchive.org/release-group/rg-album/front-1200"
     assert c.confidence == "sure"
     mb = [r for r in seen if r.url.host == "musicbrainz.org"][0]
-    assert mb.headers["user-agent"].startswith("Musique/")
+    assert mb.headers["user-agent"].startswith("Sona/")
 
 
 def test_acoustid_bad_key_has_clear_message():

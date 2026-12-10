@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from music import audio, events
+from sona import audio, events
 
 
 def test_redact_strips_url_parameters():
@@ -12,7 +12,7 @@ def test_redact_strips_url_parameters():
 
 def test_redact_masks_home_and_temp_paths():
     home = str(Path.home())
-    text = events.redact(f"Error opening {home}\\Music\\a.mp3 and {tempfile.gettempdir()}\\music-cache\\x")
+    text = events.redact(f"Error opening {home}\\Music\\a.mp3 and {tempfile.gettempdir()}\\sona-cache\\x")
     assert home not in text and "~" in text and "<temp>" in text
 
 

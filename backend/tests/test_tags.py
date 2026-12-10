@@ -8,8 +8,8 @@ from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
 from PIL import Image
 
-from music import audio, formats, tags
-from music.titles import Meta
+from sona import audio, formats, tags
+from sona.titles import Meta
 
 META = Meta(title="Alors On Danse", artist="Stromae", album="Cheese")
 
@@ -95,7 +95,7 @@ def test_write_tags_replaces_previous_tags(encoded):
     assert read_back(fmt, path) == ("New", "A", "", False)
 
 
-from music.lyrics import Lyrics
+from sona.lyrics import Lyrics
 
 FULL = Meta(title="Thriller", artist="Michael Jackson", album="Thriller", year="1982", track=4, track_total=9,
             disc=1, genre="Pop", isrc="USSM19902989")

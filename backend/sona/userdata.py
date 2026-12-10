@@ -35,15 +35,15 @@ def _private(path: Path, mode: int) -> None:
 
 
 def default_data_dir() -> Path:
-    override = os.environ.get("MUSIC_DATA_DIR")
+    override = os.environ.get("SONA_DATA_DIR")
     if override:
         return Path(override)
     if sys.platform == "win32":
         base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return Path(base) / "Musique"
+        return Path(base) / "Musique"  # nom d'avant Sona, gardé pour ne pas perdre la configuration existante
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Musique"
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "musique"
+        return Path.home() / "Library" / "Application Support" / "Sona"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "sona"
 
 
 @dataclass(frozen=True)

@@ -582,7 +582,7 @@ def build_zip(batch: Batch) -> Path:
     done = [i for i in batch.items if i.status == "done" and i.file and i.file.exists()]
     if not done:
         raise InvalidInput("Aucun fichier à archiver.")
-    path = batch.dir / f"Musique ({len(done)} piste{'s' if len(done) > 1 else ''}).zip"
+    path = batch.dir / f"Sona ({len(done)} piste{'s' if len(done) > 1 else ''}).zip"
     tmp = path.with_suffix(".zip.part")
     with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as zf:
         for item in done:

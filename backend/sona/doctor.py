@@ -101,7 +101,7 @@ def versions() -> dict[str, str]:
     ffmpeg = shutil.which("ffmpeg")
     runtime = js_runtime()
     return {
-        "app": pkg("music"),
+        "app": pkg("sona"),
         "python": platform.python_version(),
         "ytdlp": pkg("yt-dlp"),
         "ytdlpEjs": pkg("yt-dlp-ejs"),

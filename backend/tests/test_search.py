@@ -1,8 +1,8 @@
 import pytest
 
-from music import extract
-from music.search import SearchService
-from music.validation import InvalidInput
+from sona import extract
+from sona.search import SearchService
+from sona.validation import InvalidInput
 
 ENTRIES = [
     {"id": "abc", "title": "Daft Punk - One More Time (Official Video)", "url": "https://www.youtube.com/watch?v=abc",

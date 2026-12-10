@@ -4,8 +4,8 @@ import httpx
 import pytest
 from PIL import Image
 
-from music import covers
-from music.metadata import Http
+from sona import covers
+from sona.metadata import Http
 
 
 def jpeg(w, h, color=(200, 20, 20)):

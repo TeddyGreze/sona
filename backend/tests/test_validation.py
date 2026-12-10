@@ -1,6 +1,6 @@
 import pytest
 
-from music.validation import InvalidInput, normalize_url, sanitize_filename, validate_range
+from sona.validation import InvalidInput, normalize_url, sanitize_filename, validate_range
 
 
 class TestNormalizeUrl:

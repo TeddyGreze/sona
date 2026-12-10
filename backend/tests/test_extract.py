@@ -1,7 +1,7 @@
 import pytest
 from yt_dlp.utils import DownloadError
 
-from music.extract import friendly_error
+from sona.extract import friendly_error
 
 
 @pytest.mark.parametrize(
@@ -31,7 +31,7 @@ def test_friendly_error_hides_raw_traceback():
 
 @pytest.mark.network
 def test_analyze_real_youtube_link():
-    from music.extract import analyze
+    from sona.extract import analyze
 
     result = analyze("https://www.youtube.com/watch?v=jNQXAC9IVRw")
     assert result.kind == "track"
@@ -50,13 +50,13 @@ def test_analyze_real_youtube_link():
     ],
 )
 def test_oembed_endpoint_known_platforms(url, host):
-    from music.extract import oembed_endpoint
+    from sona.extract import oembed_endpoint
 
     assert host in oembed_endpoint(url)
 
 
 def test_oembed_endpoint_unknown_platform():
-    from music.extract import oembed_endpoint
+    from sona.extract import oembed_endpoint
 
     assert oembed_endpoint("https://example.bandcamp.com/track/x") is None
 
@@ -64,8 +64,8 @@ def test_oembed_endpoint_unknown_platform():
 def test_progress_hook_raises_when_cancelled():
     from yt_dlp.utils import DownloadCancelled
 
-    from music.cancel import CancelToken
-    from music.extract import _progress_hook
+    from sona.cancel import CancelToken
+    from sona.extract import _progress_hook
 
     seen = []
     token = CancelToken()
@@ -82,13 +82,13 @@ def test_progress_hook_raises_when_cancelled():
     [("RDdQw4w9WgXcQ", True), ("RDMMdQw4w9WgXcQ", True), ("RDCLAK5uy_kmPRjHDECIcuVwnKsx", False), ("PL123", False)],
 )
 def test_is_mix(list_id, expected):
-    from music.extract import is_mix
+    from sona.extract import is_mix
 
     assert is_mix(list_id) is expected
 
 
 def test_playlist_hint_keeps_watch_url_for_mixes():
-    from music.extract import _playlist_hint
+    from sona.extract import _playlist_hint
 
     url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ"
     assert _playlist_hint(url) == url
@@ -96,7 +96,7 @@ def test_playlist_hint_keeps_watch_url_for_mixes():
 
 
 def test_analyze_as_playlist_caps_mixes(monkeypatch):
-    from music import extract
+    from sona import extract
 
     captured = {}
 
@@ -120,7 +120,7 @@ def test_analyze_as_playlist_caps_mixes(monkeypatch):
 
 
 def test_progress_hook_stops_oversized_downloads():
-    from music.extract import TooLarge, _progress_hook
+    from sona.extract import TooLarge, _progress_hook
 
     hook = _progress_hook(None, None, max_bytes=1000)
     hook({"status": "downloading", "downloaded_bytes": 900})
@@ -129,7 +129,7 @@ def test_progress_hook_stops_oversized_downloads():
 
 
 def test_endless_stream_becomes_a_clear_error(monkeypatch, tmp_path):
-    from music import extract
+    from sona import extract
 
     class FakeYDL:
         def __init__(self, opts):

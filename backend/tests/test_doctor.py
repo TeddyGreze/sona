@@ -1,6 +1,6 @@
 from datetime import date
 
-from music import doctor
+from sona import doctor
 
 
 def test_all_checks_present_on_this_machine():

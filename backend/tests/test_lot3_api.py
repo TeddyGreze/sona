@@ -5,9 +5,9 @@ import pytest
 from mutagen.id3 import ID3
 from PIL import Image
 
-from music import covers, lyrics, metadata
-from music.lyrics import Lyrics
-from music.metadata import Candidate
+from sona import covers, lyrics, metadata
+from sona.lyrics import Lyrics
+from sona.metadata import Candidate
 
 from .test_api import batch_body, client, events, ready_track  # noqa: F401
 

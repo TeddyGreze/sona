@@ -5,7 +5,7 @@ import mutagen
 import pytest
 from mutagen.id3 import ID3
 
-from music import audio, loudness
+from sona import audio, loudness
 
 from .test_api import batch_body, client, events, ready_track  # noqa: F401
 
@@ -110,8 +110,8 @@ def test_normalize_too_short_selection_falls_back(client):
 def test_normalize_long_silence_falls_back(tmp_path):
     import subprocess
 
-    from music import pipeline
-    from music.cancel import CancelToken
+    from sona import pipeline
+    from sona.cancel import CancelToken
 
     silent = tmp_path / "silence.webm"
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",

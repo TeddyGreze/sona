@@ -22,7 +22,7 @@ export const dateLabel = (seconds: number) =>
 export function buildReport(info: SystemInfo, now = Date.now() / 1000): string {
   const v = info.versions
   const lines = [
-    `Musique ${v.app} · Python ${v.python}`,
+    `Sona ${v.app} · Python ${v.python}`,
     `yt-dlp ${v.ytdlp} (ejs ${v.ytdlpEjs}) · ffmpeg ${v.ffmpeg} · ${v.jsRuntime || 'aucun runtime JS'}`,
     '',
     ...info.checks.map((c) => `${c.ok ? (c.warning ? '!' : '✓') : '✗'} ${c.name} ${c.version}${c.hint && !c.ok ? ` — ${c.hint}` : ''}`),

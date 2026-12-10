@@ -106,7 +106,7 @@ export default function App() {
   useEffect(() => {
     const s = focused?.state
     const title = s?.meta?.title || s?.preview?.title
-    document.title = queueMode && !focused ? `File (${count}) · Musique` : title ? `${title} · Musique` : 'Musique'
+    document.title = queueMode && !focused ? `File (${count}) · Sona` : title ? `${title} · Sona` : 'Sona'
   }, [focused, queueMode, count])
 
   const onBackdrop = useCallback((src: string | null) => setBackdrop(src), [])
@@ -128,7 +128,7 @@ export default function App() {
         }}
       />
       <main className={`app${home ? ' is-home' : ''}`}>
-        <h1 className="sr-only">Musique : récupérer et découper l’audio de vos liens</h1>
+        <h1 className="sr-only">Sona : récupérer et découper l’audio de vos liens</h1>
         <LayoutGroup>
           <AnimatePresence initial={false}>
             {home ? (

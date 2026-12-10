@@ -1,6 +1,6 @@
 import pytest
 
-from music.titles import Meta, clean_title, suggest_meta
+from sona.titles import Meta, clean_title, suggest_meta
 
 
 def meta(**info) -> Meta:

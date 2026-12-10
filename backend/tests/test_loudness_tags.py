@@ -4,8 +4,8 @@ import mutagen
 from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
 
-from music import tags
-from music.loudness import Measure
+from sona import tags
+from sona.loudness import Measure
 
 from .test_tags import encoded  # noqa: F401 (fixture paramétrée sur les 6 formats)
 

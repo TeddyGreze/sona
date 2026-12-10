@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from music import userdata
-from music.validation import InvalidInput
+from sona import userdata
+from sona.validation import InvalidInput
 
 NOW = int(time.time())
 COOKIES = f"""# Netscape HTTP Cookie File
@@ -20,14 +20,14 @@ COOKIES = f"""# Netscape HTTP Cookie File
 
 
 def test_default_data_dir_is_localappdata_on_windows(monkeypatch, tmp_path):
-    monkeypatch.delenv("MUSIC_DATA_DIR", raising=False)
+    monkeypatch.delenv("SONA_DATA_DIR", raising=False)
     monkeypatch.setattr(userdata.sys, "platform", "win32")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     assert userdata.default_data_dir() == tmp_path / "Musique"
 
 
 def test_data_dir_override(monkeypatch, tmp_path):
-    monkeypatch.setenv("MUSIC_DATA_DIR", str(tmp_path / "x"))
+    monkeypatch.setenv("SONA_DATA_DIR", str(tmp_path / "x"))
     assert userdata.default_data_dir() == tmp_path / "x"
 
 

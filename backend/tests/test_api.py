@@ -7,9 +7,9 @@ from fastapi.testclient import TestClient
 from mutagen.id3 import ID3
 from PIL import Image
 
-from music import extract, pipeline, smart
-from music.api import create_app
-from music.config import Settings
+from sona import extract, pipeline, smart
+from sona.api import create_app
+from sona.config import Settings
 
 INFO = {
     "id": "abc123",
@@ -192,6 +192,7 @@ def test_batch_export_zip_with_collisions_and_cleanup(client, tmp_path):
     zip_res = client.get(f"/api/batches/{batch_id}/zip")
     assert zip_res.status_code == 200
     assert "attachment" in zip_res.headers["content-disposition"]
+    assert "Sona%20%282%20pistes%29.zip" in zip_res.headers["content-disposition"]
     path = tmp_path / "lot.zip"
     path.write_bytes(zip_res.content)
     with zipfile.ZipFile(path) as zf:
@@ -211,7 +212,7 @@ def test_batch_numbered_and_single_file_download(client):
 
 
 def test_batch_failure_is_isolated(client, monkeypatch):
-    from music import audio
+    from sona import audio
 
     ids = [ready_track(client)[0] for _ in range(2)]
     real_export = audio.export
@@ -259,8 +260,8 @@ def test_create_track_as_playlist_flag(client, monkeypatch):
 def test_batch_cancel_stops_running_encodes(client, monkeypatch):
     import time as _time
 
-    from music import audio
-    from music.cancel import Cancelled
+    from sona import audio
+    from sona.cancel import Cancelled
 
     ids = [ready_track(client)[0] for _ in range(2)]
     started = []
@@ -304,7 +305,7 @@ def test_search_endpoint_source_error(client, monkeypatch):
 def test_hires_peaks_endpoint_is_lazy_and_cached(client):
     track_id, states = ready_track(client)
     # L'ouverture n'a rien calculé : le fichier n'existe qu'après le premier appel.
-    from music.api import create_app  # noqa: F401
+    from sona.api import create_app  # noqa: F401
     res = client.get(f"/api/tracks/{track_id}/peaks")
     assert res.status_code == 200
     assert res.headers["content-type"] == "application/octet-stream"

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from music import updater
+from sona import updater
 
 
 class FakeRunner:
@@ -25,7 +25,7 @@ class FakeRunner:
 def project(tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
-    (root / "pyproject.toml").write_text('[project]\nname = "music"\n', encoding="utf-8")
+    (root / "pyproject.toml").write_text('[project]\nname = "sona"\n', encoding="utf-8")
     (root / "uv.lock").write_text("lock-v1", encoding="utf-8")
     return root
 

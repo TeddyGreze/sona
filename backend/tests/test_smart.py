@@ -1,6 +1,6 @@
 import pytest
 
-from music.smart import build_suggestions
+from sona.smart import build_suggestions
 
 
 def kinds(suggestions):

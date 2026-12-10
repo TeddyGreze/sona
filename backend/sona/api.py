@@ -214,7 +214,7 @@ def _test_cookies(userdata: UserData) -> dict:
 
 RESTART_UNAVAILABLE = (
     "Redémarrage automatique indisponible dans ce mode de lancement : arrêtez le serveur (Ctrl+C) "
-    "puis relancez « uv run music »."
+    "puis relancez « uv run sona »."
 )
 
 

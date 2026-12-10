@@ -2,9 +2,9 @@ import socket
 
 from fastapi.testclient import TestClient
 
-from music import main
-from music.api import create_app
-from music.config import Settings
+from sona import main
+from sona.api import create_app
+from sona.config import Settings
 
 
 class FakeChild:
@@ -60,7 +60,7 @@ def test_restart_unavailable_without_supervisor(tmp_path):
     with make_client(tmp_path) as client:
         res = client.post("/api/system/restart")
         assert res.status_code == 409
-        assert "uv run music" in res.json()["detail"]
+        assert "uv run sona" in res.json()["detail"]
         assert client.get("/api/health").json()["supervised"] is False
 
 
@@ -88,7 +88,7 @@ CHILD_WITH_BLOCKED_STDIN = r"""
 import sys, threading, time
 threading.Thread(target=lambda: sys.stdin.read(), daemon=True).start()
 time.sleep(0.3)
-from music import audio, updater
+from sona import audio, updater
 print("updater", updater._default_runner([sys.executable, "-c", "print(1)"]).returncode)
 print("audio", audio._run(["ffmpeg", "-hide_banner", "-version"]).returncode)
 """

@@ -86,5 +86,5 @@ export async function restartAndWait(timeoutMs = 45000): Promise<Health> {
       /* serveur en cours de redémarrage */
     }
   }
-  throw new Error('Le serveur n’est pas revenu. Relancez « uv run music ».')
+  throw new Error('Le serveur n’est pas revenu. Relancez « uv run sona ».')
 }

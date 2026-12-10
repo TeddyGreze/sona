@@ -47,10 +47,10 @@ def _default_runner(cmd: list[str], cwd: Path | None = None, **_: Any) -> subpro
 
 
 def find_project_root() -> Path | None:
-    """Le dépôt d'où l'outil est lancé (`uv run music`), s'il est accessible."""
+    """Le dépôt d'où l'outil est lancé (`uv run sona`), s'il est accessible."""
     root = Path(__file__).resolve().parents[2]
     pyproject = root / "pyproject.toml"
-    if pyproject.is_file() and (root / "uv.lock").is_file() and 'name = "music"' in pyproject.read_text(encoding="utf-8"):
+    if pyproject.is_file() and (root / "uv.lock").is_file() and 'name = "sona"' in pyproject.read_text(encoding="utf-8"):
         return root
     return None
 

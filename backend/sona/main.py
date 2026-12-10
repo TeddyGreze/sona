@@ -1,4 +1,4 @@
-"""Point d'entrée : `uv run music`.
+"""Point d'entrée de Sona : `uv run sona`.
 
 Le processus lancé est un petit superviseur : il vérifie les dépendances, choisit le port, puis fait
 tourner le serveur dans un processus enfant. Quand l'interface demande un redémarrage (après une mise
@@ -24,8 +24,8 @@ from dataclasses import replace
 from typing import Protocol
 
 RESTART_CODE = 75
-CHILD_ENV = "MUSIC_CHILD"
-SUPERVISOR_ENV = "MUSIC_SUPERVISOR_PID"
+CHILD_ENV = "SONA_CHILD"
+SUPERVISOR_ENV = "SONA_SUPERVISOR_PID"
 
 
 class Child(Protocol):
@@ -146,11 +146,11 @@ def main() -> None:
         env = {
             **os.environ,
             CHILD_ENV: "1",
-            "MUSIC_PORT": str(port),
-            "MUSIC_OPEN_BROWSER": "1" if first and open_browser else "0",
+            "SONA_PORT": str(port),
+            "SONA_OPEN_BROWSER": "1" if first and open_browser else "0",
             SUPERVISOR_ENV: str(os.getpid()),
         }
-        return subprocess.Popen([sys.executable, "-m", "music.main"], env=env, stdin=subprocess.DEVNULL)
+        return subprocess.Popen([sys.executable, "-m", "sona.main"], env=env, stdin=subprocess.DEVNULL)
 
     sys.exit(supervise(spawn, lambda: wait_port_free(settings.host, port)))
 
@@ -162,7 +162,7 @@ def serve() -> None:
     from .api import create_app
     from .config import settings
 
-    app_settings = replace(settings, port=int(os.environ.get("MUSIC_PORT", settings.port)))
+    app_settings = replace(settings, port=int(os.environ.get("SONA_PORT", settings.port)))
     restart_requested = threading.Event()
     server: uvicorn.Server | None = None
 
@@ -188,7 +188,7 @@ def serve() -> None:
     supervisor = os.environ.get(SUPERVISOR_ENV)
     if supervisor and supervisor.isdigit():
         threading.Thread(target=watch_supervisor, args=(int(supervisor),), daemon=True).start()
-    if os.environ.get("MUSIC_OPEN_BROWSER") == "1":
+    if os.environ.get("SONA_OPEN_BROWSER") == "1":
         url = f"http://{app_settings.host}:{app_settings.port}"
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
 

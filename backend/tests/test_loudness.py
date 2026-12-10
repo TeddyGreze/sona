@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from music import loudness
+from sona import loudness
 
 PASS1 = """[Parsed_loudnorm_0 @ 0000] 
 {

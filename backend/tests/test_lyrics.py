@@ -1,8 +1,8 @@
 import httpx
 import pytest
 
-from music import lyrics
-from music.metadata import Http
+from sona import lyrics
+from sona.metadata import Http
 
 SYNCED = "[ar: Michael Jackson]\r\n[00:58.87] It's close to midnight\r\n[01:01.35] Something evil's lurkin'\r\n[02:00.00][03:00.5] Thriller night\r\n"
 PLAIN = "It's close to midnight\r\nSomething evil's lurkin'\r\nThriller night"
@@ -68,7 +68,7 @@ def test_fetch_exact_then_search_fallback():
     http, seen = make_http()
     exact = lyrics.fetch(http, artist="Michael Jackson", title="Thriller", album="Thriller", duration=357)
     assert exact.synced == SYNCED and exact.duration == 357.0
-    assert seen[0].headers["user-agent"].startswith("Musique/")
+    assert seen[0].headers["user-agent"].startswith("Sona/")
     near = lyrics.fetch(http, artist="A", title="Song", album="", duration=200)
     assert near.plain == "close" and near.duration == 201.0
 

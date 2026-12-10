@@ -23,10 +23,10 @@ import httpx
 from . import netguard
 
 try:
-    _VERSION = version("music")
+    _VERSION = version("sona")
 except PackageNotFoundError:  # pragma: no cover
     _VERSION = "0"
-USER_AGENT = f"Musique/{_VERSION} (application locale de bureau)"
+USER_AGENT = f"Sona/{_VERSION} (application locale de bureau)"
 
 # Intervalle minimal entre deux appels, par hôte (secondes).
 DEFAULT_INTERVALS = {

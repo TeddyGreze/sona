@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { Loudness } from '../lib/quality'
 import type { AutoTrim } from '../lib/queue'
 import type { FormatId } from '../types'
+import { readFirst } from '../lib/storage'
 
 export type ExportSettings = {
   format: FormatId
@@ -19,7 +20,9 @@ export type ExportSettings = {
 
 export type LyricsMode = 'off' | 'embed' | 'lrc'
 
-const KEY = 'musique.settings'
+const KEY = 'sona.settings'
+/** Noms d'avant Sona : les réglages déjà enregistrés sont repris au premier chargement. */
+const LEGACY_KEYS = ['musique.settings', 'musique.export']
 const DEFAULTS: ExportSettings = {
   format: 'mp3',
   quality: {},
@@ -33,7 +36,7 @@ const DEFAULTS: ExportSettings = {
 
 function load(): ExportSettings {
   try {
-    const raw = localStorage.getItem(KEY) ?? localStorage.getItem('musique.export')
+    const raw = readFirst(localStorage, [KEY, ...LEGACY_KEYS])
     if (raw) return { ...DEFAULTS, ...JSON.parse(raw) }
   } catch {
     /* réglages illisibles : valeurs par défaut */

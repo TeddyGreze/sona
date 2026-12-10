@@ -1,4 +1,4 @@
-"""Réglages de l'application (surchargeables par variables d'environnement MUSIC_*)."""
+"""Réglages de l'application (surchargeables par variables d'environnement SONA_*)."""
 
 from __future__ import annotations
 
@@ -12,17 +12,17 @@ _POSIX = os.name != "nt"
 
 
 def _env(name: str, default: str) -> str:
-    return os.environ.get(f"MUSIC_{name}", default)
+    return os.environ.get(f"SONA_{name}", default)
 
 
 def default_cache_dir() -> Path:
     """Cache des pistes. Windows : %TEMP% (propre à l'utilisateur). macOS/Linux : ~/.cache, jamais /tmp partagé."""
-    override = os.environ.get("MUSIC_CACHE_DIR")
+    override = os.environ.get("SONA_CACHE_DIR")
     if override:
         return Path(override)
     if _POSIX:
-        return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "musique"
-    return Path(tempfile.gettempdir()) / "music-cache"
+        return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "sona"
+    return Path(tempfile.gettempdir()) / "sona-cache"
 
 
 @dataclass(frozen=True)

@@ -69,7 +69,7 @@ function reducer(state: State, action: Action): State {
   }
 }
 
-const STORAGE_KEY = 'musique.queue'
+const STORAGE_KEY = 'sona.queue'
 
 function loadInitial(): State {
   try {

@@ -1,7 +1,7 @@
 import os
 import time
 
-from music.cache import Cache
+from sona.cache import Cache
 
 
 def make(root, name, age_s, size=10):

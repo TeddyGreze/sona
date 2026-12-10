@@ -444,7 +444,7 @@ function Updates({ onRestarted }: { onRestarted: () => void }) {
       ) : (
         <p className="settings-note">
           Redémarrage automatique indisponible dans ce mode de lancement : arrêtez le serveur (Ctrl+C) puis relancez
-          « uv run music ».
+          « uv run sona ».
         </p>
       )}
     </div>
@@ -481,7 +481,7 @@ function Diagnostic({ queueBusy }: { queueBusy: boolean }) {
         ))}
       </ul>
       <p className="settings-footnote">
-        Musique {v.app}, Python {v.python}, yt-dlp-ejs {v.ytdlpEjs}.
+        Sona {v.app}, Python {v.python}, yt-dlp-ejs {v.ytdlpEjs}.
       </p>
 
       <h3>Cache</h3>

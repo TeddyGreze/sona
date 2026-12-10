@@ -1,7 +1,7 @@
 import asyncio
 import threading
 
-from music.jobs import JobStore
+from sona.jobs import JobStore
 
 
 async def test_subscriber_gets_snapshot_then_events_from_threads():

@@ -1,8 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from music.api import create_app
-from music.config import Settings
+from sona.api import create_app
+from sona.config import Settings
 
 
 @pytest.fixture

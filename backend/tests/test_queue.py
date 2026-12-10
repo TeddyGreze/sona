@@ -4,10 +4,10 @@ import time
 
 import pytest
 
-from music import extract, pipeline, smart
-from music.config import Settings
-from music.jobs import JobStore
-from music.titles import Meta
+from sona import extract, pipeline, smart
+from sona.config import Settings
+from sona.jobs import JobStore
+from sona.titles import Meta
 
 INFO = {"id": "abc", "title": "Artist - Song", "uploader": "x", "duration": 12, "extractor_key": "Generic", "chapters": []}
 

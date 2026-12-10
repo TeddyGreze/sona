@@ -3,8 +3,8 @@ import time
 
 import pytest
 
-from music import audio
-from music.cancel import CancelToken, Cancelled
+from sona import audio
+from sona.cancel import CancelToken, Cancelled
 
 
 def test_cancel_kills_running_ffmpeg():

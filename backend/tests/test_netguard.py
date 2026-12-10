@@ -5,7 +5,7 @@ import threading
 import httpx
 import pytest
 
-from music import extract, netguard
+from sona import extract, netguard
 
 REAL_GETADDRINFO = socket.getaddrinfo
 
@@ -107,8 +107,8 @@ def test_thumbnail_redirect_to_local_is_not_followed(fake_dns, local_service, mo
 def test_create_track_rejects_local_hostname(fake_dns):
     from fastapi.testclient import TestClient
 
-    from music.api import create_app
-    from music.config import Settings
+    from sona.api import create_app
+    from sona.config import Settings
 
     with TestClient(create_app(Settings(port=8765)), base_url="http://127.0.0.1:8765") as c:
         res = c.post("/api/tracks", json={"url": "http://evil.test/video"})

@@ -19,7 +19,7 @@ export const canPickDirectory = () => typeof window !== 'undefined' && 'showDire
 /** Ouvre le sélecteur de dossier ; à appeler directement dans le gestionnaire du clic (activation utilisateur). */
 export function pickDirectory(): Promise<DirectoryHandle> {
   const picker = (window as unknown as { showDirectoryPicker: (o: object) => Promise<DirectoryHandle> }).showDirectoryPicker
-  return picker({ id: 'musique', mode: 'readwrite', startIn: 'music' })
+  return picker({ id: 'sona', mode: 'readwrite', startIn: 'music' })
 }
 
 async function exists(dir: DirectoryHandle, name: string): Promise<boolean> {

@@ -6,10 +6,10 @@ import time
 import pytest
 from yt_dlp.utils import DownloadError
 
-from music import extract, pipeline, smart
-from music.config import Settings
-from music.jobs import JobStore
-from music.userdata import UserData
+from sona import extract, pipeline, smart
+from sona.config import Settings
+from sona.jobs import JobStore
+from sona.userdata import UserData
 
 from .test_userdata import COOKIES
 
