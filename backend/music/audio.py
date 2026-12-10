@@ -1,0 +1,189 @@
+"""Tout ce qui touche à ffmpeg/ffprobe : analyse, forme d'onde, silences, export.
+
+Les commandes sont toujours passées en liste d'arguments (jamais de shell).
+"""
+
+from __future__ import annotations
+
+import array
+import json
+import re
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import formats
+from .validation import InvalidInput
+
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+PEAKS_RATE = 8000
+
+
+class AudioError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Probe:
+    duration: float
+    codec: str
+    bitrate: int  # bits/s, 0 si inconnu
+    sample_rate: int
+    channels: int
+
+
+@dataclass(frozen=True)
+class ExportSpec:
+    start: float
+    end: float
+    fmt: str
+    quality: str
+    fade_in: float = 0.0
+    fade_out: float = 0.0
+
+
+def _run(args: list[str], timeout: float = 120) -> subprocess.CompletedProcess[bytes]:
+    try:
+        return subprocess.run(args, capture_output=True, timeout=timeout, check=False, creationflags=_NO_WINDOW)
+    except FileNotFoundError as exc:
+        raise AudioError(f"{args[0]} est introuvable : installez ffmpeg.") from exc
+
+
+def probe(path: Path) -> Probe:
+    res = _run([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=codec_name,sample_rate,channels,bit_rate,duration:format=duration,bit_rate",
+        "-of", "json", str(path),
+    ])
+    if res.returncode != 0:
+        raise AudioError("Fichier audio illisible.")
+    data = json.loads(res.stdout or b"{}")
+    streams = data.get("streams") or []
+    if not streams:
+        raise AudioError("Aucune piste audio trouvée.")
+    s, fmt = streams[0], data.get("format", {})
+
+    def num(*values: object) -> float:
+        for v in values:
+            try:
+                return float(v)  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                continue
+        return 0.0
+
+    return Probe(
+        duration=num(fmt.get("duration"), s.get("duration")),
+        codec=s.get("codec_name", ""),
+        bitrate=int(num(s.get("bit_rate"), fmt.get("bit_rate"))),
+        sample_rate=int(num(s.get("sample_rate"))),
+        channels=int(num(s.get("channels"))),
+    )
+
+
+def compute_peaks(path: Path, buckets: int = 1600) -> list[float]:
+    """Enveloppe (max absolu par tranche, 0..1) calculée sur un mixage mono 8 kHz."""
+    res = _run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
+         "-map", "0:a:0", "-ac", "1", "-ar", str(PEAKS_RATE), "-f", "s16le", "-"],
+        timeout=600,
+    )
+    if res.returncode != 0:
+        raise AudioError("Impossible de décoder l'audio.")
+    samples = array.array("h")
+    samples.frombytes(res.stdout[: len(res.stdout) // 2 * 2])
+    n = len(samples)
+    if n == 0:
+        return [0.0] * buckets
+    peaks: list[float] = []
+    for i in range(buckets):
+        chunk = samples[i * n // buckets: max((i + 1) * n // buckets, i * n // buckets + 1)]
+        peak = max(max(chunk), -min(chunk)) if chunk else 0
+        peaks.append(round(min(peak / 32768, 1.0), 4))
+    return peaks
+
+
+_SILENCE_RE = re.compile(rb"silence_(start|end): (-?[\d.]+)")
+
+
+def detect_silences(path: Path, noise_db: int = -45, min_duration: float = 0.4) -> list[tuple[float, float]]:
+    res = _run(
+        ["ffmpeg", "-hide_banner", "-nostdin", "-i", str(path), "-map", "0:a:0",
+         "-af", f"silencedetect=noise={noise_db}dB:d={min_duration}", "-f", "null", "-"],
+        timeout=600,
+    )
+    silences: list[tuple[float, float]] = []
+    start: float | None = None
+    for kind, value in _SILENCE_RE.findall(res.stderr):
+        t = max(0.0, float(value))
+        if kind == b"start":
+            start = t
+        elif start is not None:
+            silences.append((start, t))
+            start = None
+    if start is not None:
+        silences.append((start, probe(path).duration))
+    return silences
+
+
+def build_export_args(src: Path, dst: Path, spec: ExportSpec, source_codec: str) -> list[str]:
+    if spec.fmt not in formats.FORMATS:
+        raise InvalidInput("Format de sortie inconnu.")
+    quality = formats.find_quality(spec.fmt, spec.quality, source_codec)
+    if quality is None:
+        raise InvalidInput("Qualité indisponible pour ce format.")
+    length = spec.end - spec.start
+    if spec.fade_in < 0 or spec.fade_out < 0 or spec.fade_in + spec.fade_out > length:
+        raise InvalidInput("Les fondus sont plus longs que la sélection.")
+    copying = quality.id == formats.ORIGINAL
+    if copying and (spec.fade_in or spec.fade_out):
+        raise InvalidInput("Les fondus nécessitent un ré-encodage : choisissez une autre qualité.")
+
+    args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
+    # -ss avant -i : recherche rapide ; en ré-encodage ffmpeg reste précis à l'échantillon.
+    if spec.start > 0:
+        args += ["-ss", f"{spec.start:.3f}"]
+    args += ["-i", str(src), "-t", f"{length:.3f}", "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1"]
+
+    filters = []
+    if spec.fade_in > 0:
+        filters.append(f"afade=t=in:st=0:d={spec.fade_in:.3f}")
+    if spec.fade_out > 0:
+        filters.append(f"afade=t=out:st={length - spec.fade_out:.3f}:d={spec.fade_out:.3f}")
+    if filters:
+        args += ["-af", ",".join(filters)]
+    args += list(quality.args)
+    if spec.fmt == "m4a":
+        args += ["-movflags", "+faststart"]
+    args += ["-progress", "pipe:1", "-nostats", str(dst)]
+    return args
+
+
+def export(
+    src: Path,
+    dst: Path,
+    spec: ExportSpec,
+    on_progress: Callable[[float], None] | None = None,
+) -> None:
+    source = probe(src)
+    args = build_export_args(src, dst, spec, source.codec)
+    length = spec.end - spec.start
+    proc = subprocess.Popen(
+        args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_NO_WINDOW
+    )
+    assert proc.stdout is not None
+    for raw in proc.stdout:
+        line = raw.decode(errors="replace").strip()
+        if line.startswith("out_time_us=") and on_progress:
+            try:
+                done = int(line.split("=", 1)[1]) / 1e6
+            except ValueError:
+                continue
+            on_progress(min(max(done / length, 0.0), 0.99))
+    stderr = proc.stderr.read().decode(errors="replace") if proc.stderr else ""
+    if proc.wait() != 0:
+        dst.unlink(missing_ok=True)
+        raise AudioError(f"La conversion a échoué. {stderr.strip()[-300:]}")
+    if on_progress:
+        on_progress(1.0)
