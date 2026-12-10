@@ -70,13 +70,32 @@ compressée n'améliore pas la qualité : l'interface le dit.
 ```powershell
 uv run pytest                    # tests backend (ajoutez -m network pour les tests en ligne)
 npm --prefix frontend test       # tests frontend
-uv run music --no-browser        # API sur :8765
-npm --prefix frontend run dev    # interface avec rechargement à chaud sur :5173 (proxy vers l'API)
+$env:MUSIC_DEV=1; uv run music --no-browser   # API sur :8765, autorise l'origine de dev :5173
+npm --prefix frontend run dev                 # interface avec rechargement à chaud sur :5173 (proxy vers l'API)
 ```
 
 Architecture : `backend/music` (FastAPI ; `extract` = yt-dlp en bibliothèque, `audio` = ffmpeg, `tags` = mutagen,
 `smart` = suggestions, `pipeline` = orchestration, `api` = routes + SSE) et `frontend/src` (React + TypeScript).
 La conception est décrite dans `docs/specs/`.
+
+## Sécurité
+
+L'outil est conçu pour un seul utilisateur, sur sa propre machine :
+
+- le serveur n'écoute que sur `127.0.0.1` ; un en-tête `Host` étranger (DNS rebinding) est refusé ;
+- l'API ne répond qu'à l'application elle-même : requêtes d'autres sites refusées (`Origin`,
+  `Sec-Fetch-Site`), y compris depuis d'autres ports locaux ; aucun en-tête CORS ;
+- en-têtes stricts : CSP (`script-src 'self'`), `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, CORP/COOP ;
+- aucune connexion sortante vers une adresse locale ou privée (anti-SSRF), redirections comprises ;
+- sous-processus (ffmpeg, uv) lancés avec des listes d'arguments, jamais via un shell ;
+- noms de fichiers nettoyés (caractères interdits, noms réservés Windows, caractères invisibles) ;
+- cookies et clé AcoustID uniquement dans `%LOCALAPPDATA%\Musique` (700/600 sous macOS/Linux),
+  jamais renvoyés par l'API ; journal et rapport de diagnostic sans chemins personnels ni jetons d'URL ;
+- téléchargements plafonnés à 2 Go, images à 15 Mo et 40 Mpx.
+
+Risques résiduels connus : quelques sites (Bandcamp…) passent par le moteur libcurl de yt-dlp, qui
+échappe à la garde anti-SSRF ; une fenêtre théorique de DNS rebinding subsiste pour les miniatures.
+Ne l'exposez pas sur Internet : il n'a ni comptes ni quotas.
 
 ## Limites connues
 

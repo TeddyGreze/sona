@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { audioUrl, coverUrl } from '../api'
 import { coverProxyUrl, effectiveCover, exportCoverUrl } from '../lib/match'
 import { useAccent } from '../hooks/useAccent'
-import { isTextEntry, useHotkeys } from '../hooks/useHotkeys'
+import { isTextEntry, modalOpen, useHotkeys } from '../hooks/useHotkeys'
 import { usePlayer } from '../hooks/usePlayer'
 import type { Edits, Range } from '../lib/queue'
 import { formatDuration, formatTime } from '../lib/time'
@@ -132,7 +132,7 @@ export function TrackEditor(props: Props) {
   useEffect(() => {
     if (!ready) return
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || isTextEntry(e.target)) return
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || isTextEntry(e.target) || modalOpen()) return
       const key = e.key.toLowerCase()
       if (key === 'z' && !e.shiftKey) {
         e.preventDefault()

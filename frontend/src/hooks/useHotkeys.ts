@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react'
 
+/** Une fenêtre modale (réglages, correspondance) est ouverte : les raccourcis de la page se taisent. */
+export const modalOpen = () => typeof document !== 'undefined' && !!document.querySelector('dialog[open]')
+
 export function isTextEntry(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   if (target.isContentEditable) return true
@@ -20,7 +23,8 @@ export function useHotkeys(handlers: Record<string, (e: KeyboardEvent) => void>,
   useEffect(() => {
     if (!enabled) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || isTextEntry(e.target)) return
+      // Sans ce garde-fou, Échap ne fermait plus les réglages et Espace lançait la piste derrière.
+      if (e.metaKey || e.ctrlKey || e.altKey || isTextEntry(e.target) || modalOpen()) return
       const fn = ref.current[e.code] ?? ref.current[`key:${e.key}`]
       if (!fn) return
       e.preventDefault()
