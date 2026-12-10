@@ -117,3 +117,37 @@ def test_analyze_as_playlist_caps_mixes(monkeypatch):
     result = extract.analyze("https://www.youtube.com/watch?v=x&list=RDx", as_playlist=True)
     assert result.kind == "playlist" and result.is_mix
     assert captured["noplaylist"] is False and captured["playlistend"] == extract.MIX_MAX_ENTRIES
+
+
+def test_progress_hook_stops_oversized_downloads():
+    from music.extract import TooLarge, _progress_hook
+
+    hook = _progress_hook(None, None, max_bytes=1000)
+    hook({"status": "downloading", "downloaded_bytes": 900})
+    with pytest.raises(TooLarge):
+        hook({"status": "downloading", "downloaded_bytes": 1001})
+
+
+def test_endless_stream_becomes_a_clear_error(monkeypatch, tmp_path):
+    from music import extract
+
+    class FakeYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def process_ie_result(self, info, download=True):
+            assert self.opts["max_filesize"] == extract.MAX_DOWNLOAD_BYTES  # formats trop gros écartés d'emblée
+            (tmp_path / "source.mp3.part").write_bytes(b"x")
+            for hook in self.opts["progress_hooks"]:
+                hook({"status": "downloading", "downloaded_bytes": extract.MAX_DOWNLOAD_BYTES + 1})
+
+    monkeypatch.setattr(extract.yt_dlp, "YoutubeDL", FakeYDL)
+    with pytest.raises(extract.SourceError, match="trop volumineux"):
+        extract.download({"id": "radio"}, tmp_path)
+    assert not list(tmp_path.glob("*.part"))  # le fichier partiel est supprimé

@@ -28,6 +28,8 @@ class Settings:
     workers: int = field(default_factory=lambda: int(_env("WORKERS", "3")))
     # Conversions ffmpeg simultanées (CPU).
     encoders: int = field(default_factory=lambda: int(_env("ENCODERS", "2")))
+    # Mode développement (Vite sur :5173) : autorise cette origine en écriture. Jamais par défaut.
+    dev: bool = field(default_factory=lambda: _env("DEV", "0") == "1")
     sponsorblock: bool = field(default_factory=lambda: _env("SPONSORBLOCK", "1") != "0")
 
 

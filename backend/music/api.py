@@ -206,7 +206,7 @@ def create_app(
     searcher = SearchService()
     cache = Cache(settings.cache_dir, settings.ttl_s, settings.max_cache_bytes)
     allowed_hosts = {f"{h}:{settings.port}" for h in ("127.0.0.1", "localhost")} | {"127.0.0.1", "localhost"}
-    allowed_origins = {f"http://{h}" for h in allowed_hosts} | DEV_ORIGINS
+    allowed_origins = {f"http://{h}" for h in allowed_hosts} | (DEV_ORIGINS if settings.dev else set())
 
     def purge() -> None:
         removed = cache.purge(protected=store.active_ids())
@@ -233,6 +233,11 @@ def create_app(
         # Protège contre le DNS rebinding et les requêtes envoyées par d'autres sites.
         if request.headers.get("host", "") not in allowed_hosts:
             return JSONResponse({"detail": "Hôte non autorisé."}, status_code=400)
+        # Le navigateur indique d'où vient la requête : l'API ne répond qu'à l'appli elle-même
+        # (« same-site » couvre les autres ports de 127.0.0.1, ex. un autre serveur local).
+        fetch_site = request.headers.get("sec-fetch-site")
+        if request.url.path.startswith("/api/") and fetch_site in ("cross-site", "same-site") and not settings.dev:
+            return JSONResponse({"detail": "Requête d'un autre site refusée."}, status_code=403)
         origin = request.headers.get("origin")
         if request.method not in ("GET", "HEAD", "OPTIONS") and origin and origin not in allowed_origins:
             return JSONResponse({"detail": "Origine non autorisée."}, status_code=403)

@@ -21,6 +21,16 @@ from .validation import InvalidInput, normalize_url
 
 MAX_PLAYLIST_ENTRIES = 200
 MAX_THUMBNAIL_BYTES = 15 * 1024 * 1024
+# Plafond de téléchargement : un flux sans fin (radio en lien direct) ne remplit jamais le disque.
+MAX_DOWNLOAD_BYTES = 2 * 1024**3
+TOO_LARGE_MESSAGE = "Ce contenu est trop volumineux (plus de 2 Go) : s'agit-il d'un flux en direct ?"
+
+
+class TooLarge(DownloadCancelled):
+    """Téléchargement interrompu : plafond de taille dépassé.
+
+    Hérite de DownloadCancelled, que yt-dlp laisse toujours remonter sans l'envelopper.
+    """
 
 # Toute connexion de yt-dlp vers une adresse locale ou privée est refusée (anti-SSRF).
 netguard.install_ytdlp_guard()
@@ -257,11 +267,13 @@ def analyze(raw_url: str, as_playlist: bool = False, cookies: dict[str, Any] | N
 
 
 def _progress_hook(
-    on_progress: Callable[[float], None] | None, token: CancelToken | None
+    on_progress: Callable[[float], None] | None, token: CancelToken | None, max_bytes: int = MAX_DOWNLOAD_BYTES
 ) -> Callable[[dict[str, Any]], None]:
     def hook(d: dict[str, Any]) -> None:
         if token and token.cancelled:
             raise DownloadCancelled("annulé par l'utilisateur")
+        if (d.get("downloaded_bytes") or 0) > max_bytes:
+            raise TooLarge()
         if d.get("status") != "downloading" or on_progress is None:
             return
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
@@ -285,12 +297,17 @@ def download(
         **(cookies or {}),
         outtmpl={"default": str(dest_dir / "source.%(ext)s")},
         progress_hooks=[_progress_hook(on_progress, token)],
+        max_filesize=MAX_DOWNLOAD_BYTES,
         paths={"home": str(dest_dir), "temp": str(dest_dir)},
         overwrites=True,
     )
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.process_ie_result(copy.deepcopy(info), download=True)
+    except TooLarge as exc:
+        for partial in dest_dir.glob("source.*"):
+            partial.unlink(missing_ok=True)
+        raise SourceError(TOO_LARGE_MESSAGE) from exc
     except DownloadCancelled as exc:
         raise Cancelled() from exc
     except (DownloadError, ExtractorError) as exc:
