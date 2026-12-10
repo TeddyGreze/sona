@@ -7,12 +7,18 @@ type Props = {
   error: string | null
   /** Retour discret (doublons ignorés…). */
   notice: string | null
+  /** Recherche texte en cours : indicateur discret dans la barre. */
+  searching?: boolean
+  /** Échap dans le champ : fermer les résultats. */
+  onEscape?: () => void
+  /** Masque le texte d'aide (résultats de recherche affichés). */
+  quiet?: boolean
   /** Renvoie vrai si le texte a été pris en compte (le champ est alors vidé). */
   onSubmit: (text: string) => boolean
 }
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 
-export function UrlBar({ compact, error, notice, onSubmit }: Props) {
+export function UrlBar({ compact, error, notice, searching = false, onEscape, quiet = false, onSubmit }: Props) {
   const [value, setValue] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const canPasteButton = typeof navigator !== 'undefined' && !!navigator.clipboard?.readText
@@ -84,6 +90,18 @@ export function UrlBar({ compact, error, notice, onSubmit }: Props) {
     }
   }
 
+  const onInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      const first = document.querySelector<HTMLButtonElement>('#search-results .sresult-main')
+      if (first) {
+        e.preventDefault()
+        first.focus()
+      }
+    } else if (e.key === 'Escape') {
+      onEscape?.()
+    }
+  }
+
   const onFormSubmit = (e: FormEvent) => {
     e.preventDefault()
     submit(value)
@@ -91,10 +109,20 @@ export function UrlBar({ compact, error, notice, onSubmit }: Props) {
 
   return (
     <div className={`urlbar-wrap${compact ? ' is-compact' : ''}`}>
-      <form className={`urlbar${error ? ' has-error' : ''}`} onSubmit={onFormSubmit} role="search" noValidate>
-        <LinkIcon className="urlbar-icon" width={compact ? 18 : 22} height={compact ? 18 : 22} />
+      <form
+        className={`urlbar${error ? ' has-error' : ''}`}
+        onSubmit={onFormSubmit}
+        role="search"
+        noValidate
+        aria-busy={searching}
+      >
+        {searching ? (
+          <span className={`urlbar-icon spinner${compact ? '' : ' is-large'}`} aria-hidden />
+        ) : (
+          <LinkIcon className="urlbar-icon" width={compact ? 18 : 22} height={compact ? 18 : 22} />
+        )}
         <label htmlFor="url" className="sr-only">
-          Lien à analyser
+          Lien à analyser ou recherche
         </label>
         <input
           id="url"
@@ -104,16 +132,17 @@ export function UrlBar({ compact, error, notice, onSubmit }: Props) {
           autoComplete="off"
           spellCheck={false}
           autoFocus
-          placeholder={compact ? 'Ajouter d’autres liens…' : 'Collez un ou plusieurs liens YouTube, SoundCloud…'}
+          placeholder={compact ? 'Ajouter un lien ou chercher un titre…' : 'Collez un lien ou cherchez un titre…'}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onPaste={onInputPaste}
+          onKeyDown={onInputKeyDown}
           aria-invalid={!!error}
           aria-describedby={error ? 'url-error' : 'url-hint'}
         />
         {value.trim() ? (
-          <button type="submit" className="urlbar-action is-primary">
-            {compact ? 'Ajouter' : 'Analyser'}
+          <button type="submit" className="urlbar-action is-primary" disabled={searching}>
+            {searching ? 'Recherche…' : extractUrls(value).length ? (compact ? 'Ajouter' : 'Analyser') : 'Rechercher'}
           </button>
         ) : canPasteButton ? (
           <button type="button" className="urlbar-action" onClick={pasteFromClipboard}>
@@ -129,9 +158,9 @@ export function UrlBar({ compact, error, notice, onSubmit }: Props) {
         <p className="urlbar-notice" role="status">
           {notice}
         </p>
-      ) : !compact ? (
+      ) : !compact && !quiet ? (
         <p id="url-hint" className="urlbar-hint">
-          Plusieurs liens à la fois ? Collez-les ensemble, ils rejoignent une file d’attente. Collez n’importe où avec{' '}
+          Un lien, plusieurs liens ou un titre à chercher. Collez n’importe où avec{' '}
           <kbd>{isMac ? '⌘' : 'Ctrl'}</kbd> <kbd>V</kbd>.
         </p>
       ) : null}

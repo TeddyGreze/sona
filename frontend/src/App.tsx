@@ -1,14 +1,18 @@
 import { AnimatePresence, LayoutGroup, motion, MotionConfig } from 'motion/react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { SearchResult } from './api'
 import { Backdrop } from './components/Backdrop'
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, WaveGlyph } from './components/Icons'
 import { QueueView } from './components/QueueView'
+import { SearchResults } from './components/SearchResults'
 import { TrackPane } from './components/TrackPane'
 import { UrlBar } from './components/UrlBar'
 import { useBatch } from './hooks/useBatch'
 import { useQueue } from './hooks/useQueue'
+import { useSearch } from './hooks/useSearch'
 import { useSettings } from './hooks/useSettings'
-import { extractUrls } from './lib/urls'
+import { openDecision } from './lib/open'
+import { canonicalKey, extractUrls } from './lib/urls'
 
 const EASE = [0.32, 0.72, 0, 1] as const
 
@@ -19,6 +23,8 @@ export default function App() {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [backdrop, setBackdrop] = useState<string | null>(null)
+  const [barReset, setBarReset] = useState(0)
+  const search = useSearch()
 
   const count = queue.items.length
   const home = count === 0
@@ -37,9 +43,11 @@ export default function App() {
       setSubmitError(null)
       const urls = extractUrls(text)
       if (!urls.length) {
-        setSubmitError('Aucun lien reconnu dans ce texte.')
+        // Du texte sans lien : c'est une recherche. Le champ garde la requête.
+        search.run(text)
         return false
       }
+      search.close()
       const { added, skipped } = queue.add(urls)
       if (skipped) {
         setNotice(
@@ -52,8 +60,44 @@ export default function App() {
       }
       return true
     },
-    [queue],
+    [queue, search],
   )
+
+  const queuedKeys = useMemo(() => new Set(queue.items.map((i) => i.key)), [queue.items])
+  const inQueue = useCallback((url: string) => queuedKeys.has(canonicalKey(url)), [queuedKeys])
+
+  const openResult = (r: SearchResult) => {
+    const decision = openDecision(queue.items, r.url)
+    if (decision.kind === 'select') queue.select(decision.uid)
+    else if (decision.kind === 'add') queue.add([r.url])
+    else if (decision.kind === 'replace') {
+      queue.remove(decision.uid)
+      queue.add([r.url])
+    } else {
+      const { uids } = queue.add([r.url])
+      if (uids[0]) queue.select(uids[0])
+      if (queue.items.length === 1) setNotice('Votre piste retouchée reste dans la file.')
+    }
+    search.close()
+    setBarReset((n) => n + 1)
+  }
+
+  const addResult = (r: SearchResult) => {
+    const { added } = queue.add([r.url])
+    setNotice(added ? `« ${r.title} » ajouté à la file.` : 'Déjà dans la file.')
+  }
+
+  // Un clic hors de la barre et des résultats les referme.
+  useEffect(() => {
+    if (!search.open) return
+    const close = search.close
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement
+      if (!target.closest('.search-panel, .urlbar')) close()
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [search.open, search.close])
 
   useEffect(() => {
     const s = focused?.state
@@ -85,8 +129,23 @@ export default function App() {
             ) : null}
           </AnimatePresence>
           <motion.div layout className="bar-slot">
-            <UrlBar compact={!home} error={submitError} notice={notice} onSubmit={submit} />
+            <UrlBar
+              key={barReset}
+              compact={!home}
+              error={submitError}
+              notice={notice}
+              searching={search.loading}
+              onEscape={search.close}
+              quiet={search.open}
+              onSubmit={submit}
+            />
           </motion.div>
+
+          <AnimatePresence>
+            {search.open ? (
+              <SearchResults search={search} inQueue={inQueue} onOpen={openResult} onAdd={addResult} onClose={search.close} />
+            ) : null}
+          </AnimatePresence>
 
           <AnimatePresence mode="wait">
             {!home ? (

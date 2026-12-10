@@ -19,7 +19,7 @@ from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import doctor
+from . import doctor, extract
 from .cache import Cache
 from .config import Settings
 from .jobs import JobStore
@@ -38,6 +38,7 @@ from .pipeline import (
     run_export,
     validate_export,
 )
+from .search import SearchService
 from .titles import Meta
 from .validation import InvalidInput, normalize_url
 
@@ -99,6 +100,7 @@ def _clean_text(value: str) -> str:
 def create_app(settings: Settings) -> FastAPI:
     store = JobStore()
     rt = Runtime.create(settings)
+    searcher = SearchService()
     cache = Cache(settings.cache_dir, settings.ttl_s, settings.max_cache_bytes)
     allowed_hosts = {f"{h}:{settings.port}" for h in ("127.0.0.1", "localhost")} | {"127.0.0.1", "localhost"}
     allowed_origins = {f"http://{h}" for h in allowed_hosts} | DEV_ORIGINS
@@ -167,6 +169,14 @@ def create_app(settings: Settings) -> FastAPI:
     async def health() -> dict:
         checks = await asyncio.to_thread(doctor.run)
         return {"checks": [c.__dict__ for c in checks]}
+
+    @app.get("/api/search")
+    async def search(q: str = "") -> dict:
+        try:
+            results = await asyncio.to_thread(searcher.search, q)
+        except extract.SourceError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        return {"results": results}
 
     @app.post("/api/tracks")
     async def create_track(body: TrackBody) -> dict:

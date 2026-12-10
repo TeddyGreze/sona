@@ -66,7 +66,7 @@ function loadInitial(): State {
   return { items: [], selected: null }
 }
 
-export type AddResult = { added: number; skipped: number }
+export type AddResult = { added: number; skipped: number; uids: string[] }
 
 /**
  * La file d'attente : chaque élément est un lien soumis au serveur, suivi en temps réel,
@@ -147,7 +147,7 @@ export function useQueue() {
         itemsRef.current = [...itemsRef.current.slice(0, at), ...fresh, ...itemsRef.current.slice(at)]
         fresh.forEach(submit)
       }
-      return { added: fresh.length, skipped }
+      return { added: fresh.length, skipped, uids: fresh.map((i) => i.uid) }
     },
     [submit],
   )

@@ -124,6 +124,15 @@ def _playlist_hint(url: str) -> str | None:
     return url if is_mix(list_id) else f"https://www.youtube.com/playlist?list={list_id}"
 
 
+def _small_thumbnail(thumbs: list[dict[str, Any]]) -> str | None:
+    """Miniature d'environ 320-480 px : assez nette pour une liste, bien plus légère que la plus grande."""
+    sized = sorted((t for t in thumbs if t.get("url") and t.get("width")), key=lambda t: t["width"])
+    for t in sized:
+        if t["width"] >= 320:
+            return t["url"]
+    return (thumbs[-1].get("url") if thumbs else None) or None
+
+
 def _entry(e: dict[str, Any]) -> dict[str, Any]:
     thumbs = e.get("thumbnails") or []
     url = e.get("url") or e.get("webpage_url") or ""
@@ -134,8 +143,8 @@ def _entry(e: dict[str, Any]) -> dict[str, Any]:
         "title": e.get("title") or "Sans titre",
         "url": url,
         "duration": e.get("duration"),
-        "uploader": e.get("uploader") or e.get("channel") or "",
-        "thumbnail": (thumbs[-1].get("url") if thumbs else e.get("thumbnail")) or None,
+        "uploader": e.get("channel") or e.get("uploader") or "",
+        "thumbnail": _small_thumbnail(thumbs) or e.get("thumbnail") or None,
     }
 
 
@@ -250,6 +259,17 @@ def download(
     if not files:
         raise SourceError("Le téléchargement n'a produit aucun fichier.")
     return max(files, key=lambda p: p.stat().st_size)
+
+
+def search(query: str, limit: int = 8) -> list[dict[str, Any]]:
+    """Meilleurs résultats YouTube pour une recherche texte (métadonnées seules, rien n'est téléchargé)."""
+    try:
+        with yt_dlp.YoutubeDL(_options(noplaylist=False, playlistend=limit)) as ydl:
+            info = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
+    except (DownloadError, ExtractorError) as exc:
+        raise SourceError(friendly_error(exc)) from exc
+    entries = [_entry(e) for e in (info or {}).get("entries") or [] if e]
+    return [e for e in entries if e["url"]][:limit]
 
 
 def fetch_cover(info: dict[str, Any], timeout: float = 8.0) -> bytes | None:

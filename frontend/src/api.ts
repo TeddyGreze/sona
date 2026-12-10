@@ -23,6 +23,36 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return res.json() as Promise<T>
 }
 
+export type SearchResult = {
+  id: string
+  title: string
+  url: string
+  duration: number | null
+  uploader: string
+  thumbnail: string | null
+}
+
+/** Recherche YouTube côté serveur ; `signal` permet d'abandonner une recherche dépassée. */
+export async function searchTracks(q: string, signal?: AbortSignal): Promise<SearchResult[]> {
+  let res: Response
+  try {
+    res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal })
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') throw e
+    throw new Error('Le serveur local ne répond pas. Est-il toujours lancé ?')
+  }
+  if (!res.ok) {
+    let detail = 'La recherche a échoué.'
+    try {
+      detail = (await res.json()).detail ?? detail
+    } catch {
+      /* corps non JSON */
+    }
+    throw new Error(detail)
+  }
+  return ((await res.json()) as { results: SearchResult[] }).results
+}
+
 export const createTrack = (url: string, playlist = false) => post<{ id: string }>('/api/tracks', { url, playlist })
 
 /** Annule la préparation d'une piste et libère ses fichiers ; sans effet si elle a déjà expiré. */

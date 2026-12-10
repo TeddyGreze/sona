@@ -281,3 +281,21 @@ def test_batch_cancel_stops_running_encodes(client, monkeypatch):
     assert final["status"] == "cancelled"
     assert {i["status"] for i in final["items"]} == {"cancelled"}
     assert client.get(f"/api/batches/{batch_id}/zip").status_code == 422
+
+
+def test_search_endpoint(client, monkeypatch):
+    monkeypatch.setattr(extract, "search", lambda q, limit=8: [{"id": "a", "title": q, "url": "https://www.youtube.com/watch?v=a", "duration": 1, "uploader": "u", "thumbnail": None}])
+    res = client.get("/api/search", params={"q": "hello"})
+    assert res.status_code == 200
+    assert res.json()["results"][0]["title"] == "hello"
+    assert client.get("/api/search", params={"q": " "}).status_code == 422
+
+
+def test_search_endpoint_source_error(client, monkeypatch):
+    def boom(q, limit=8):
+        raise extract.SourceError("Impossible de joindre le site.")
+
+    monkeypatch.setattr(extract, "search", boom)
+    res = client.get("/api/search", params={"q": "zz"})
+    assert res.status_code == 502
+    assert "joindre" in res.json()["detail"]
