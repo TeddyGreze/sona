@@ -9,6 +9,8 @@ from music.extract import friendly_error
     [
         ("ERROR: [youtube] abc: Private video. Sign in if you've been granted access", "privée"),
         ("ERROR: [youtube] abc: Video unavailable", "n'existe plus"),
+        ("ERROR: [youtube] aaaaaaaaaaa: This video is unavailable", "n'existe plus"),
+        ("ERROR: [vimeo] 1: The web client only works when logged-in. Use --cookies", "connexion au site"),
         ("ERROR: [youtube] abc: The uploader has not made this video available in your country", "pays"),
         ("ERROR: Unsupported URL: https://example.com/", "pas pris en charge"),
         ("ERROR: [youtube] abc: Sign in to confirm your age", "âge"),

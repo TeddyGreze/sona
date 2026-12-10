@@ -25,6 +25,7 @@ export default function App() {
     try {
       const { id } = await createTrack(url)
       setState(null)
+      setBackdrop(null)
       setCurrent({ id, url })
     } catch (e) {
       setSubmitError((e as Error).message)
