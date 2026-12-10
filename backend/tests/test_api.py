@@ -254,3 +254,30 @@ def test_create_track_as_playlist_flag(client, monkeypatch):
     final = events(client, f"/api/tracks/{track_id}/events")[-1]
     assert seen["as_playlist"] is True
     assert final["status"] == "playlist" and final["isMix"] is True
+
+
+def test_batch_cancel_stops_running_encodes(client, monkeypatch):
+    import time as _time
+
+    from music import audio
+    from music.cancel import Cancelled
+
+    ids = [ready_track(client)[0] for _ in range(2)]
+    started = []
+
+    def endless(src, dst, spec, on_progress=None, token=None):
+        started.append(spec)
+        while not token.cancelled:
+            _time.sleep(0.02)
+        raise Cancelled()
+
+    monkeypatch.setattr(audio, "export", endless)
+    batch_id = client.post("/api/batches", json=batch_body(ids)).json()["id"]
+    deadline = _time.monotonic() + 5
+    while not started and _time.monotonic() < deadline:
+        _time.sleep(0.02)
+    assert client.delete(f"/api/batches/{batch_id}").status_code == 204
+    final = events(client, f"/api/batches/{batch_id}/events")[-1]
+    assert final["status"] == "cancelled"
+    assert {i["status"] for i in final["items"]} == {"cancelled"}
+    assert client.get(f"/api/batches/{batch_id}/zip").status_code == 422

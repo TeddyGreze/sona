@@ -26,7 +26,15 @@ export type PlaylistEntry = {
   thumbnail: string | null
 }
 
-export type TrackStatus = 'resolving' | 'downloading' | 'processing' | 'ready' | 'playlist' | 'error'
+export type TrackStatus =
+  | 'queued'
+  | 'resolving'
+  | 'downloading'
+  | 'processing'
+  | 'ready'
+  | 'playlist'
+  | 'error'
+  | 'cancelled'
 
 export type TrackState = {
   status: TrackStatus
@@ -48,12 +56,31 @@ export type TrackState = {
   hasCover?: boolean
   formats?: FormatOption[]
   entries?: PlaylistEntry[]
+  isMix?: boolean
 }
 
 export type ExportState = {
-  status: 'encoding' | 'done' | 'error'
+  status: 'encoding' | 'done' | 'error' | 'cancelled'
   progress: number
   error: string | null
   filename?: string
   size?: number
+}
+
+export type BatchItemState = {
+  trackId: string
+  status: 'queued' | 'encoding' | 'done' | 'error' | 'cancelled'
+  progress: number
+  error: string | null
+  filename: string
+  size?: number
+}
+
+export type BatchState = {
+  status: 'running' | 'done' | 'cancelled'
+  progress: number
+  done: number
+  failed: number
+  total: number
+  items: BatchItemState[]
 }

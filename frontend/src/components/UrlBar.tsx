@@ -1,33 +1,37 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type FormEvent } from 'react'
+import { extractUrls } from '../lib/urls'
 import { LinkIcon } from './Icons'
 
 type Props = {
   compact: boolean
-  busy: boolean
   error: string | null
-  current?: string
-  onSubmit: (url: string) => void
+  /** Retour discret (doublons ignorés…). */
+  notice: string | null
+  /** Renvoie vrai si le texte a été pris en compte (le champ est alors vidé). */
+  onSubmit: (text: string) => boolean
 }
-
-const looksLikeUrl = (text: string) => /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(text.trim())
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 
-export function UrlBar({ compact, busy, error, current, onSubmit }: Props) {
+export function UrlBar({ compact, error, notice, onSubmit }: Props) {
   const [value, setValue] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const canPasteButton = typeof navigator !== 'undefined' && !!navigator.clipboard?.readText
 
-  const submit = (url: string) => {
-    const clean = url.trim()
-    if (!clean || busy) return
-    setValue(clean)
-    onSubmit(clean)
+  const submit = (text: string) => {
+    const clean = text.trim()
+    if (!clean) return
+    if (onSubmit(clean)) setValue('')
+    else setValue(clean)
   }
 
-  // Le champ reflète toujours le lien ouvert (y compris une piste choisie dans une playlist).
-  useEffect(() => {
-    if (current) setValue(current)
-  }, [current])
+  // Un collage de plusieurs liens dans le champ part directement (le champ, d'une seule ligne, les fusionnerait).
+  const onInputPaste = (e: ReactClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData('text')
+    if (extractUrls(text).length > 1) {
+      e.preventDefault()
+      submit(text)
+    }
+  }
 
   // Coller n'importe où dans la page lance l'analyse : pas besoin de viser le champ.
   useEffect(() => {
@@ -35,15 +39,15 @@ export function UrlBar({ compact, busy, error, current, onSubmit }: Props) {
       const target = e.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
       const text = e.clipboardData?.getData('text') ?? ''
-      if (!looksLikeUrl(text)) return
+      if (!extractUrls(text).length) return
       e.preventDefault()
       submit(text)
     }
     const onDrop = (e: DragEvent) => {
       const text = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text') || ''
-      if (!looksLikeUrl(text.split('\n')[0])) return
+      if (!extractUrls(text).length) return
       e.preventDefault()
-      submit(text.split('\n')[0])
+      submit(text)
     }
     const onDragOver = (e: DragEvent) => e.preventDefault()
     window.addEventListener('paste', onPaste)
@@ -87,7 +91,7 @@ export function UrlBar({ compact, busy, error, current, onSubmit }: Props) {
 
   return (
     <div className={`urlbar-wrap${compact ? ' is-compact' : ''}`}>
-      <form className={`urlbar${busy ? ' is-busy' : ''}${error ? ' has-error' : ''}`} onSubmit={onFormSubmit} role="search">
+      <form className={`urlbar${error ? ' has-error' : ''}`} onSubmit={onFormSubmit} role="search" noValidate>
         <LinkIcon className="urlbar-icon" width={compact ? 18 : 22} height={compact ? 18 : 22} />
         <label htmlFor="url" className="sr-only">
           Lien à analyser
@@ -95,23 +99,23 @@ export function UrlBar({ compact, busy, error, current, onSubmit }: Props) {
         <input
           id="url"
           ref={inputRef}
-          type="url"
+          type="text"
           inputMode="url"
           autoComplete="off"
           spellCheck={false}
           autoFocus
-          placeholder="Collez un lien YouTube, SoundCloud, Bandcamp…"
+          placeholder={compact ? 'Ajouter d’autres liens…' : 'Collez un ou plusieurs liens YouTube, SoundCloud…'}
           value={value}
           onChange={(e) => setValue(e.target.value)}
+          onPaste={onInputPaste}
           aria-invalid={!!error}
           aria-describedby={error ? 'url-error' : 'url-hint'}
         />
-        {value.trim() && value.trim() !== current ? (
-          <button type="submit" className="urlbar-action is-primary" disabled={busy}>
-            {busy ? <span className="spinner" aria-hidden /> : null}
-            {busy ? 'Analyse…' : 'Analyser'}
+        {value.trim() ? (
+          <button type="submit" className="urlbar-action is-primary">
+            {compact ? 'Ajouter' : 'Analyser'}
           </button>
-        ) : canPasteButton && !value.trim() ? (
+        ) : canPasteButton ? (
           <button type="button" className="urlbar-action" onClick={pasteFromClipboard}>
             Coller
           </button>
@@ -121,9 +125,13 @@ export function UrlBar({ compact, busy, error, current, onSubmit }: Props) {
         <p id="url-error" className="urlbar-error" role="alert">
           {error}
         </p>
+      ) : notice ? (
+        <p className="urlbar-notice" role="status">
+          {notice}
+        </p>
       ) : !compact ? (
         <p id="url-hint" className="urlbar-hint">
-          Fonctionne aussi avec TikTok, Instagram, X, Vimeo, Twitch et la plupart des sites. Collez n’importe où avec{' '}
+          Plusieurs liens à la fois ? Collez-les ensemble, ils rejoignent une file d’attente. Collez n’importe où avec{' '}
           <kbd>{isMac ? '⌘' : 'Ctrl'}</kbd> <kbd>V</kbd>.
         </p>
       ) : null}

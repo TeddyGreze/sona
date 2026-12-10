@@ -33,4 +33,13 @@ export function useAccent(src: string | null) {
       cancelled = true
     }
   }, [src])
+
+  // En quittant l'éditeur, l'interface reprend son accent par défaut.
+  useEffect(
+    () => () => {
+      document.documentElement.style.removeProperty('--accent-light')
+      document.documentElement.style.removeProperty('--accent-dark')
+    },
+    [],
+  )
 }

@@ -1,64 +1,61 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { audioUrl, coverUrl } from '../api'
 import { useAccent } from '../hooks/useAccent'
 import { useHotkeys } from '../hooks/useHotkeys'
 import { usePlayer } from '../hooks/usePlayer'
+import type { Edits, Range } from '../lib/queue'
 import { formatDuration, formatTime } from '../lib/time'
 import type { Meta, Suggestion, TrackState } from '../types'
-import { ExportPanel } from './ExportPanel'
 import { HeadphonesIcon, LoopIcon, PauseIcon, PinIcon, PlayIcon, SparkleIcon } from './Icons'
 import { LoadingStrip } from './LoadingStrip'
 import { TimeField } from './TimeField'
 import { TrackHeader } from './TrackHeader'
 import { Waveform } from './Waveform'
 
+export type Selection = Range & { fadeIn: number; fadeOut: number }
+
 type Props = {
   id: string
   state: TrackState
-  onOpen: (url: string) => void
+  /** Retouches de la piste (contrôlées par la file). */
+  edits: Edits
+  /** Coupe par défaut quand la piste n'a pas été retouchée (coupe auto ou morceau entier). */
+  defaultRange: Range | null
+  square: boolean
+  onEdits: (patch: Partial<Edits>) => void
+  onOpenPlaylist: (url: string) => void
   onBackdrop: (src: string | null) => void
+  footer: (ctx: { selection: Selection; meta: Meta; duration: number }) => ReactNode
 }
 
 const LISTEN_S = 4
 const EASE = [0.32, 0.72, 0, 1] as const
 
-export function TrackEditor({ id, state, onOpen, onBackdrop }: Props) {
+export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, onOpenPlaylist, onBackdrop, footer }: Props) {
   const ready = state.status === 'ready'
   const duration = (ready ? state.duration : 0) ?? 0
-  const [meta, setMeta] = useState<Meta>({ title: '', artist: '', album: '' })
-  const [range, setRange] = useState({ start: 0, end: 0 })
-  const [fadeIn, setFadeIn] = useState(0)
-  const [fadeOut, setFadeOut] = useState(0)
+  const range = edits.range ?? defaultRange ?? { start: 0, end: duration }
+  const meta = edits.meta ?? state.meta ?? { title: '', artist: '', album: '' }
+  const { fadeIn, fadeOut } = edits
   const [loop, setLoop] = useState(false)
-  const [square, setSquare] = useState(true)
-  const metaTouched = useRef(false)
-
-  // Les métadonnées suggérées arrivent avant la fin du téléchargement ; on ne les écrase plus
-  // dès que l'utilisateur a commencé à les modifier.
-  useEffect(() => {
-    if (state.meta && !metaTouched.current) setMeta(state.meta)
-  }, [state.meta])
-
-  useEffect(() => {
-    if (ready && duration > 0) setRange({ start: 0, end: duration })
-  }, [ready, duration])
+  const setRange = (r: Range) => onEdits({ range: r })
 
   const cover = ready && state.hasCover ? coverUrl(id) : (state.preview?.thumbnail ?? state.thumbnail ?? null)
   useAccent(ready && state.hasCover ? coverUrl(id) : null)
   useEffect(() => onBackdrop(cover), [cover, onBackdrop])
 
-  const bounds = useMemo(() => ({ ...range, fadeIn, fadeOut, loop }), [range, fadeIn, fadeOut, loop])
+  const bounds = useMemo(() => ({ ...range, fadeIn, fadeOut, loop }), [range.start, range.end, fadeIn, fadeOut, loop]) // eslint-disable-line react-hooks/exhaustive-deps
   const player = usePlayer(ready ? audioUrl(id) : null, bounds)
 
   const setStart = (t: number) => {
     if (!(t >= 0 && t < range.end - 0.1)) return false
-    setRange((r) => ({ ...r, start: t }))
+    setRange({ ...range, start: t })
     return true
   }
   const setEnd = (t: number) => {
     if (!(t > range.start + 0.1 && t <= duration + 0.01)) return false
-    setRange((r) => ({ ...r, end: Math.min(t, duration) }))
+    setRange({ ...range, end: Math.min(t, duration) })
     return true
   }
   const listenStart = () => player.playRange(range.start, Math.min(range.start + LISTEN_S, range.end))
@@ -87,9 +84,8 @@ export function TrackEditor({ id, state, onOpen, onBackdrop }: Props) {
   const maxFade = Math.min(10, Math.max(0, (range.end - range.start) / 2))
   // Les deux fondus réunis ne peuvent pas dépasser la sélection (le serveur le refuserait).
   useEffect(() => {
-    setFadeIn((f) => Math.min(f, maxFade))
-    setFadeOut((f) => Math.min(f, maxFade))
-  }, [maxFade])
+    if (fadeIn > maxFade || fadeOut > maxFade) onEdits({ fadeIn: Math.min(fadeIn, maxFade), fadeOut: Math.min(fadeOut, maxFade) })
+  }, [maxFade, fadeIn, fadeOut, onEdits])
 
   return (
     <div className="editor">
@@ -99,16 +95,13 @@ export function TrackEditor({ id, state, onOpen, onBackdrop }: Props) {
         meta={meta}
         fallback={state.preview}
         editable={!!state.meta}
-        onMeta={(m) => {
-          metaTouched.current = true
-          setMeta(m)
-        }}
+        onMeta={(m) => onEdits({ meta: m })}
         platform={state.extractor ?? ''}
         duration={ready ? duration : state.duration}
         source={state.source}
         webpageUrl={state.webpageUrl}
         playlistUrl={state.playlistUrl}
-        onOpenPlaylist={onOpen}
+        onOpenPlaylist={onOpenPlaylist}
       />
 
       <AnimatePresence mode="wait" initial={false}>
@@ -214,8 +207,8 @@ export function TrackEditor({ id, state, onOpen, onBackdrop }: Props) {
             </div>
 
             <div className="fades">
-              <FadeSlider id="fade-in" label="Fondu d’entrée" value={fadeIn} max={maxFade} onChange={setFadeIn} />
-              <FadeSlider id="fade-out" label="Fondu de sortie" value={fadeOut} max={maxFade} onChange={setFadeOut} />
+              <FadeSlider id="fade-in" label="Fondu d’entrée" value={fadeIn} max={maxFade} onChange={(v) => onEdits({ fadeIn: v })} />
+              <FadeSlider id="fade-out" label="Fondu de sortie" value={fadeOut} max={maxFade} onChange={(v) => onEdits({ fadeOut: v })} />
             </div>
 
             <p className="shortcuts" aria-hidden>
@@ -223,17 +216,7 @@ export function TrackEditor({ id, state, onOpen, onBackdrop }: Props) {
               début et fin <kbd>L</kbd> boucle
             </p>
 
-            <ExportPanel
-              trackId={id}
-              formats={state.formats ?? []}
-              source={state.source}
-              duration={duration}
-              selection={{ ...range, fadeIn, fadeOut }}
-              meta={meta}
-              hasCover={!!state.hasCover}
-              square={square}
-              onSquare={setSquare}
-            />
+            {footer({ selection: { ...range, fadeIn, fadeOut }, meta, duration })}
           </motion.div>
         )}
       </AnimatePresence>

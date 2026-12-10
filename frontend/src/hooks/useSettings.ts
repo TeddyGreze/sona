@@ -1,0 +1,43 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { AutoTrim } from '../lib/queue'
+import type { FormatId } from '../types'
+
+export type ExportSettings = {
+  format: FormatId
+  /** Qualité choisie par format. */
+  quality: Partial<Record<FormatId, string>>
+  includeCover: boolean
+  square: boolean
+  autoTrim: AutoTrim
+  numbered: boolean
+}
+
+const KEY = 'musique.settings'
+const DEFAULTS: ExportSettings = {
+  format: 'mp3',
+  quality: {},
+  includeCover: true,
+  square: true,
+  autoTrim: 'none',
+  numbered: false,
+}
+
+function load(): ExportSettings {
+  try {
+    const raw = localStorage.getItem(KEY) ?? localStorage.getItem('musique.export')
+    if (raw) return { ...DEFAULTS, ...JSON.parse(raw) }
+  } catch {
+    /* réglages illisibles : valeurs par défaut */
+  }
+  return DEFAULTS
+}
+
+/** Réglages d'export partagés entre la piste seule et le lot, mémorisés d'une visite à l'autre. */
+export function useSettings() {
+  const [settings, setSettings] = useState<ExportSettings>(load)
+  useEffect(() => {
+    localStorage.setItem(KEY, JSON.stringify(settings))
+  }, [settings])
+  const update = useCallback((patch: Partial<ExportSettings>) => setSettings((s) => ({ ...s, ...patch })), [])
+  return [settings, update] as const
+}

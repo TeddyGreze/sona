@@ -100,3 +100,30 @@ export const WaveGlyph = (p: P) => (
     <rect x="49" y="27" width="6" height="10" rx="3" />
   </svg>
 )
+export const ScissorsIcon = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="6" cy="6" r="3" />
+    <circle cx="6" cy="18" r="3" />
+    <path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12" />
+  </svg>
+)
+export const ChevronLeftIcon = (p: P) => (
+  <svg {...base(p)} strokeWidth={2.4}>
+    <path d="m14.5 5-7 7 7 7" />
+  </svg>
+)
+export const ChevronRightIcon = (p: P) => (
+  <svg {...base(p)} strokeWidth={2.4}>
+    <path d="m9.5 5 7 7-7 7" />
+  </svg>
+)
+export const FolderIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M3.5 7.5V18a1.5 1.5 0 0 0 1.5 1.5h14a1.5 1.5 0 0 0 1.5-1.5V9.5A1.5 1.5 0 0 0 19 8h-7l-2-2.5H5A1.5 1.5 0 0 0 3.5 7Z" />
+  </svg>
+)
+export const CloseIcon = (p: P) => (
+  <svg {...base(p)} strokeWidth={2.2}>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </svg>
+)

@@ -1,4 +1,4 @@
-import type { ExportState, FormatId, Meta, TrackState } from './types'
+import type { BatchState, ExportState, FormatId, Meta, TrackState } from './types'
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   let res: Response
@@ -23,7 +23,24 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return res.json() as Promise<T>
 }
 
-export const createTrack = (url: string) => post<{ id: string }>('/api/tracks', { url })
+export const createTrack = (url: string, playlist = false) => post<{ id: string }>('/api/tracks', { url, playlist })
+
+/** Annule la préparation d'une piste et libère ses fichiers ; sans effet si elle a déjà expiré. */
+export const deleteTrack = (id: string) => fetch(`/api/tracks/${id}`, { method: 'DELETE' }).catch(() => undefined)
+
+export type BatchBody = {
+  items: ({ trackId: string; start: number; end: number; fadeIn: number; fadeOut: number } & Meta)[]
+  format: FormatId
+  quality: string
+  squareCover: boolean
+  includeCover: boolean
+  numbered: boolean
+}
+
+export const createBatch = (body: BatchBody) => post<{ id: string }>('/api/batches', body)
+export const cancelBatch = (id: string) => fetch(`/api/batches/${id}`, { method: 'DELETE' }).catch(() => undefined)
+export const batchFileUrl = (id: string, index: number) => `/api/batches/${id}/files/${index}`
+export const batchZipUrl = (id: string) => `/api/batches/${id}/zip`
 
 export type ExportBody = {
   start: number
@@ -43,7 +60,7 @@ export const audioUrl = (id: string) => `/api/tracks/${id}/audio`
 export const coverUrl = (id: string) => `/api/tracks/${id}/cover`
 export const exportFileUrl = (id: string) => `/api/exports/${id}/file`
 
-const FINAL = new Set(['ready', 'playlist', 'error', 'done'])
+const FINAL = new Set(['ready', 'playlist', 'error', 'done', 'cancelled'])
 
 /** S'abonne au flux d'état d'une tâche ; se ferme seul à l'état final. */
 function watch<T extends { status: string }>(
@@ -75,6 +92,9 @@ function watch<T extends { status: string }>(
 
 export const watchTrack = (id: string, onState: (s: TrackState) => void, onLost: (m: string) => void) =>
   watch<TrackState>(`/api/tracks/${id}/events`, onState, onLost)
+
+export const watchBatch = (id: string, onState: (s: BatchState) => void, onLost: (m: string) => void) =>
+  watch<BatchState>(`/api/batches/${id}/events`, onState, onLost)
 
 export const watchExport = (id: string, onState: (s: ExportState) => void, onLost: (m: string) => void) =>
   watch<ExportState>(`/api/exports/${id}/events`, onState, onLost)

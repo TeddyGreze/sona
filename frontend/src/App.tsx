@@ -1,59 +1,74 @@
 import { AnimatePresence, LayoutGroup, motion, MotionConfig } from 'motion/react'
 import { useCallback, useEffect, useState } from 'react'
-import { createTrack, watchTrack } from './api'
 import { Backdrop } from './components/Backdrop'
-import { ErrorCard } from './components/ErrorCard'
-import { WaveGlyph } from './components/Icons'
-import { PlaylistPicker } from './components/PlaylistPicker'
-import { TrackEditor } from './components/TrackEditor'
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, WaveGlyph } from './components/Icons'
+import { QueueView } from './components/QueueView'
+import { TrackPane } from './components/TrackPane'
 import { UrlBar } from './components/UrlBar'
-import type { TrackState } from './types'
+import { useBatch } from './hooks/useBatch'
+import { useQueue } from './hooks/useQueue'
+import { useSettings } from './hooks/useSettings'
+import { extractUrls } from './lib/urls'
 
-type Current = { id: string; url: string }
 const EASE = [0.32, 0.72, 0, 1] as const
 
 export default function App() {
-  const [current, setCurrent] = useState<Current | null>(null)
-  const [state, setState] = useState<TrackState | null>(null)
+  const queue = useQueue()
+  const batch = useBatch()
+  const [settings, updateSettings] = useSettings()
   const [submitError, setSubmitError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
   const [backdrop, setBackdrop] = useState<string | null>(null)
 
-  const open = useCallback(async (url: string) => {
-    setSubmitError(null)
-    setBusy(true)
-    try {
-      const { id } = await createTrack(url)
-      setState(null)
-      setBackdrop(null)
-      setCurrent({ id, url })
-    } catch (e) {
-      setSubmitError((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }, [])
+  const count = queue.items.length
+  const home = count === 0
+  const queueMode = count > 1
+  const selectedIndex = queue.items.findIndex((i) => i.uid === queue.selected)
+  const focused = queueMode ? (selectedIndex >= 0 ? queue.items[selectedIndex] : null) : (queue.items[0] ?? null)
 
   useEffect(() => {
-    if (!current) return
-    return watchTrack(current.id, setState, (message) =>
-      setState((s) => ({ ...(s ?? { progress: 0, preview: null }), status: 'error', error: message })),
-    )
-  }, [current])
+    if (!notice) return
+    const t = window.setTimeout(() => setNotice(null), 4000)
+    return () => window.clearTimeout(t)
+  }, [notice])
+
+  const submit = useCallback(
+    (text: string): boolean => {
+      setSubmitError(null)
+      const urls = extractUrls(text)
+      if (!urls.length) {
+        setSubmitError('Aucun lien reconnu dans ce texte.')
+        return false
+      }
+      const { added, skipped } = queue.add(urls)
+      if (skipped) {
+        setNotice(
+          added
+            ? `${skipped} ${skipped > 1 ? 'liens déjà dans la file ignorés' : 'lien déjà dans la file ignoré'}.`
+            : skipped > 1
+              ? 'Ces liens sont déjà dans la file.'
+              : 'Ce lien est déjà dans la file.',
+        )
+      }
+      return true
+    },
+    [queue],
+  )
 
   useEffect(() => {
-    const title = state?.meta?.title || state?.preview?.title
-    document.title = title ? `${title} · Musique` : 'Musique'
-  }, [state?.meta?.title, state?.preview?.title])
+    const s = focused?.state
+    const title = s?.meta?.title || s?.preview?.title
+    document.title = queueMode && !focused ? `File (${count}) · Musique` : title ? `${title} · Musique` : 'Musique'
+  }, [focused, queueMode, count])
 
   const onBackdrop = useCallback((src: string | null) => setBackdrop(src), [])
-  const home = !current
+  const view = home ? 'home' : focused ? `item-${focused.uid}` : 'queue'
 
   return (
     <MotionConfig reducedMotion="user" transition={{ duration: 0.45, ease: EASE }}>
-      <Backdrop src={home ? null : backdrop} />
+      <Backdrop src={focused ? backdrop : null} />
       <main className={`app${home ? ' is-home' : ''}`}>
-        <h1 className="sr-only">Musique : récupérer et découper l’audio d’un lien</h1>
+        <h1 className="sr-only">Musique : récupérer et découper l’audio de vos liens</h1>
         <LayoutGroup>
           <AnimatePresence initial={false}>
             {home ? (
@@ -70,24 +85,72 @@ export default function App() {
             ) : null}
           </AnimatePresence>
           <motion.div layout className="bar-slot">
-            <UrlBar compact={!home} busy={busy} error={submitError} current={current?.url} onSubmit={open} />
+            <UrlBar compact={!home} error={submitError} notice={notice} onSubmit={submit} />
           </motion.div>
 
           <AnimatePresence mode="wait">
-            {current && state ? (
+            {!home ? (
               <motion.section
-                key={current.id}
+                key={view}
                 className="sheet"
-                initial={{ opacity: 0, y: 24, scale: 0.985 }}
+                initial={{ opacity: 0, y: 18, scale: 0.99 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -8, transition: { duration: 0.2 } }}
+                exit={{ opacity: 0, y: -6, transition: { duration: 0.16 } }}
               >
-                {state.status === 'playlist' ? (
-                  <PlaylistPicker title={state.title ?? 'Playlist'} entries={state.entries ?? []} onPick={open} />
-                ) : state.status === 'error' ? (
-                  <ErrorCard message={state.error ?? 'Erreur inconnue.'} onRetry={() => open(current.url)} />
+                {focused ? (
+                  <>
+                    {queueMode ? (
+                      <nav className="detail-nav" aria-label="Navigation dans la file">
+                        <button type="button" className="button is-quiet is-small back" onClick={() => queue.select(null)}>
+                          <ChevronLeftIcon width={16} height={16} /> File
+                        </button>
+                        <span className="detail-pos">
+                          {selectedIndex + 1} sur {count}
+                        </span>
+                        <span className="detail-arrows">
+                          <button
+                            type="button"
+                            className="icon-button"
+                            disabled={selectedIndex <= 0}
+                            onClick={() => queue.select(queue.items[selectedIndex - 1].uid)}
+                            aria-label="Piste précédente"
+                          >
+                            <ChevronLeftIcon width={16} height={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            disabled={selectedIndex >= count - 1}
+                            onClick={() => queue.select(queue.items[selectedIndex + 1].uid)}
+                            aria-label="Piste suivante"
+                          >
+                            <ChevronRightIcon width={16} height={16} />
+                          </button>
+                        </span>
+                      </nav>
+                    ) : (
+                      <button
+                        type="button"
+                        className="icon-button sheet-close"
+                        onClick={queue.clear}
+                        aria-label="Fermer et revenir à l’accueil"
+                        title="Fermer"
+                      >
+                        <CloseIcon width={16} height={16} />
+                      </button>
+                    )}
+                    <TrackPane
+                      item={focused}
+                      queue={queue}
+                      queueMode={queueMode}
+                      settings={settings}
+                      onSettings={updateSettings}
+                      onBackdrop={onBackdrop}
+                      onNotice={setNotice}
+                    />
+                  </>
                 ) : (
-                  <TrackEditor id={current.id} state={state} onOpen={open} onBackdrop={onBackdrop} />
+                  <QueueView queue={queue} settings={settings} onSettings={updateSettings} batch={batch} />
                 )}
               </motion.section>
             ) : null}

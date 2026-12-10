@@ -1,8 +1,10 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { createExport, exportFileUrl, watchExport, type ExportBody } from '../api'
+import type { ExportSettings } from '../hooks/useSettings'
+import { triggerDownload } from '../lib/download'
 import { effectiveQuality, exportNotes } from '../lib/quality'
-import type { ExportState, FormatId, FormatOption, Meta, SourceInfo } from '../types'
+import type { ExportState, FormatOption, Meta, SourceInfo } from '../types'
 import { AlertIcon, CheckIcon, DownloadIcon } from './Icons'
 
 type Props = {
@@ -13,54 +15,34 @@ type Props = {
   selection: { start: number; end: number; fadeIn: number; fadeOut: number }
   meta: Meta
   hasCover: boolean
-  square: boolean
-  onSquare: (square: boolean) => void
+  settings: ExportSettings
+  onSettings: (patch: Partial<ExportSettings>) => void
+  /** Dans la file : les réglages sont ceux du lot, on n'affiche qu'un résumé et l'export de cette piste seule. */
+  compact?: boolean
 }
 
-const STORAGE_KEY = 'musique.export'
-type Prefs = { format: FormatId; quality: Record<string, string>; includeCover: boolean }
-
-function loadPrefs(): Prefs {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) return { format: 'mp3', quality: {}, includeCover: true, ...JSON.parse(raw) }
-  } catch {
-    /* préférences illisibles : valeurs par défaut */
-  }
-  return { format: 'mp3', quality: {}, includeCover: true }
-}
-
-const sizeLabel = (bytes: number) =>
+export const sizeLabel = (bytes: number) =>
   bytes > 1e6 ? `${(bytes / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo` : `${Math.round(bytes / 1e3)} ko`
 
-function triggerDownload(url: string) {
-  const a = document.createElement('a')
-  a.href = url
-  a.download = ''
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-}
+export const shortFormatLabel = (f: FormatOption) => f.label.replace(' (AAC)', '').replace('Ogg Vorbis', 'Ogg')
 
 export function ExportPanel(p: Props) {
-  const [prefs, setPrefs] = useState<Prefs>(loadPrefs)
+  const { settings } = p
   const [job, setJob] = useState<{ id: string; state: ExportState } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const stopWatching = useRef<(() => void) | null>(null)
 
-  const format = p.formats.find((f) => f.id === prefs.format) ?? p.formats[0]
+  const format = p.formats.find((f) => f.id === settings.format) ?? p.formats[0]
   const fades = p.selection.fadeIn > 0 || p.selection.fadeOut > 0
-  const requested = prefs.quality[format.id] ?? format.default
+  const requested = settings.quality[format.id] ?? format.default
   const quality = effectiveQuality(format, requested, fades)
+  const qualityLabel = format.qualities.find((q) => q.id === quality)?.label ?? quality
   const trimmed = p.selection.start > 0.01 || p.selection.end < p.duration - 0.01
   const notes = exportNotes({ format, quality, source: p.source, trimmed, fades })
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs))
-  }, [prefs])
+  const includeCover = settings.includeCover && p.hasCover
 
   // Tout changement de réglage rend le fichier précédent obsolète.
-  const signature = JSON.stringify([p.selection, p.meta, format.id, quality, prefs.includeCover, p.square])
+  const signature = JSON.stringify([p.selection, p.meta, format.id, quality, includeCover, settings.square])
   const lastSignature = useRef(signature)
   useEffect(() => {
     if (signature !== lastSignature.current) {
@@ -81,8 +63,8 @@ export function ExportPanel(p: Props) {
       ...p.meta,
       format: format.id,
       quality,
-      squareCover: p.square,
-      includeCover: prefs.includeCover && p.hasCover,
+      squareCover: settings.square,
+      includeCover,
     }
     try {
       const { id } = await createExport(p.trackId, body)
@@ -108,6 +90,65 @@ export function ExportPanel(p: Props) {
   const status = job?.state.status
   const progress = job?.state.progress ?? 0
 
+  const action = (
+    <div className="export-action">
+      {status === 'done' && job ? (
+        <div className="done" role="status">
+          <span className="done-check">
+            <CheckIcon width={16} height={16} />
+          </span>
+          <span className="done-text">
+            <strong>{job.state.filename}</strong>
+            <span>{job.state.size ? sizeLabel(job.state.size) : ''} dans vos téléchargements</span>
+          </span>
+          <a className="button is-quiet" href={exportFileUrl(job.id)} download>
+            Télécharger à nouveau
+          </a>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={`button ${p.compact ? 'is-secondary' : 'is-primary is-large'}${status === 'encoding' ? ' is-progress' : ''}`}
+          onClick={start}
+          disabled={status === 'encoding'}
+          style={{ '--progress': `${Math.round(progress * 100)}%` } as React.CSSProperties}
+        >
+          <span className="button-fill" aria-hidden />
+          <span className="button-label">
+            {status === 'encoding' ? (
+              <>Export en cours… {Math.round(progress * 100)} %</>
+            ) : (
+              <>
+                <DownloadIcon width={18} height={18} />
+                {p.compact ? 'Télécharger cette piste seule' : `Télécharger le ${shortFormatLabel(format)}`}
+              </>
+            )}
+          </span>
+        </button>
+      )}
+      {error ? (
+        <p className="inline-error" role="alert">
+          <AlertIcon width={15} height={15} /> {error}
+        </p>
+      ) : null}
+    </div>
+  )
+
+  if (p.compact) {
+    return (
+      <section className="export is-compact" aria-label="Export de cette piste">
+        <p className="export-summary">
+          Exportée avec les réglages du lot :{' '}
+          <strong>
+            {shortFormatLabel(format)}, {qualityLabel}
+          </strong>
+          {includeCover ? (settings.square ? ', pochette carrée' : ', pochette') : ''}.
+        </p>
+        {action}
+      </section>
+    )
+  }
+
   return (
     <section className="export" aria-labelledby="export-title">
       <h2 id="export-title" className="section-title">
@@ -127,9 +168,9 @@ export function ExportPanel(p: Props) {
                 role="radio"
                 aria-checked={f.id === format.id}
                 className={f.id === format.id ? 'is-selected' : ''}
-                onClick={() => setPrefs({ ...prefs, format: f.id })}
+                onClick={() => p.onSettings({ format: f.id })}
               >
-                {f.label.replace(' (AAC)', '').replace('Ogg Vorbis', 'Ogg')}
+                {shortFormatLabel(f)}
               </button>
             ))}
           </div>
@@ -144,7 +185,7 @@ export function ExportPanel(p: Props) {
               id="quality"
               value={quality}
               disabled={format.qualities.length < 2}
-              onChange={(e) => setPrefs({ ...prefs, quality: { ...prefs.quality, [format.id]: e.target.value } })}
+              onChange={(e) => p.onSettings({ quality: { ...settings.quality, [format.id]: e.target.value } })}
             >
               {format.qualities.map((q) => (
                 <option key={q.id} value={q.id} disabled={q.id === 'original' && fades}>
@@ -174,70 +215,26 @@ export function ExportPanel(p: Props) {
       </AnimatePresence>
 
       <div className="toggles">
-        <label className={`switch${!p.hasCover ? ' is-disabled' : ''}`}>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={prefs.includeCover && p.hasCover}
-            disabled={!p.hasCover}
-            onChange={(e) => setPrefs({ ...prefs, includeCover: e.target.checked })}
-          />
-          <span className="switch-track" aria-hidden />
-          {p.hasCover ? 'Intégrer la pochette' : 'Aucune pochette disponible'}
-        </label>
-        <label className={`switch${!(prefs.includeCover && p.hasCover) ? ' is-disabled' : ''}`}>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={p.square}
-            disabled={!(prefs.includeCover && p.hasCover)}
-            onChange={(e) => p.onSquare(e.target.checked)}
-          />
-          <span className="switch-track" aria-hidden />
-          Recadrer en carré
-        </label>
+        <Switch
+          checked={includeCover}
+          disabled={!p.hasCover}
+          onChange={(v) => p.onSettings({ includeCover: v })}
+          label={p.hasCover ? 'Intégrer la pochette' : 'Aucune pochette disponible'}
+        />
+        <Switch checked={settings.square} disabled={!includeCover} onChange={(v) => p.onSettings({ square: v })} label="Recadrer en carré" />
       </div>
 
-      <div className="export-action">
-        {status === 'done' && job ? (
-          <div className="done" role="status">
-            <span className="done-check">
-              <CheckIcon width={16} height={16} />
-            </span>
-            <span className="done-text">
-              <strong>{job.state.filename}</strong>
-              <span>{job.state.size ? sizeLabel(job.state.size) : ''} dans vos téléchargements</span>
-            </span>
-            <a className="button is-quiet" href={exportFileUrl(job.id)} download>
-              Télécharger à nouveau
-            </a>
-          </div>
-        ) : (
-          <button
-            type="button"
-            className={`button is-primary is-large${status === 'encoding' ? ' is-progress' : ''}`}
-            onClick={start}
-            disabled={status === 'encoding'}
-            style={{ '--progress': `${Math.round(progress * 100)}%` } as React.CSSProperties}
-          >
-            <span className="button-fill" aria-hidden />
-            <span className="button-label">
-              {status === 'encoding' ? (
-                <>Export en cours… {Math.round(progress * 100)} %</>
-              ) : (
-                <>
-                  <DownloadIcon width={18} height={18} /> Télécharger le {format.label.replace(' (AAC)', '')}
-                </>
-              )}
-            </span>
-          </button>
-        )}
-        {error ? (
-          <p className="inline-error" role="alert">
-            <AlertIcon width={15} height={15} /> {error}
-          </p>
-        ) : null}
-      </div>
+      {action}
     </section>
+  )
+}
+
+export function Switch(p: { checked: boolean; disabled?: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <label className={`switch${p.disabled ? ' is-disabled' : ''}`}>
+      <input type="checkbox" role="switch" checked={p.checked} disabled={p.disabled} onChange={(e) => p.onChange(e.target.checked)} />
+      <span className="switch-track" aria-hidden />
+      {p.label}
+    </label>
   )
 }

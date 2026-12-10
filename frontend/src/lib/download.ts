@@ -1,0 +1,55 @@
+/** Déclenche le téléchargement d'une URL locale (réponse « attachment ») sans quitter la page. */
+export function triggerDownload(url: string) {
+  const a = document.createElement('a')
+  a.href = url
+  a.download = ''
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}
+
+type FileHandle = { createWritable: () => Promise<{ write: (data: Blob) => Promise<void>; close: () => Promise<void> }> }
+export type DirectoryHandle = {
+  name: string
+  getFileHandle: (name: string, options?: { create?: boolean }) => Promise<FileHandle>
+}
+
+export const canPickDirectory = () => typeof window !== 'undefined' && 'showDirectoryPicker' in window
+
+/** Ouvre le sélecteur de dossier ; à appeler directement dans le gestionnaire du clic (activation utilisateur). */
+export function pickDirectory(): Promise<DirectoryHandle> {
+  const picker = (window as unknown as { showDirectoryPicker: (o: object) => Promise<DirectoryHandle> }).showDirectoryPicker
+  return picker({ id: 'musique', mode: 'readwrite', startIn: 'music' })
+}
+
+async function exists(dir: DirectoryHandle, name: string): Promise<boolean> {
+  try {
+    await dir.getFileHandle(name)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Nom libre dans le dossier : « x.mp3 », sinon « x (2).mp3 »… — on n'écrase jamais un fichier existant. */
+export async function freeName(dir: DirectoryHandle, name: string): Promise<string> {
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const ext = dot > 0 ? name.slice(dot) : ''
+  let candidate = name
+  for (let n = 2; await exists(dir, candidate); n++) candidate = `${stem} (${n})${ext}`
+  return candidate
+}
+
+/** Télécharge `url` et l'écrit dans le dossier choisi. Renvoie le nom réellement utilisé. */
+export async function saveToDirectory(dir: DirectoryHandle, url: string, name: string): Promise<string> {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error('Fichier indisponible sur le serveur.')
+  const blob = await res.blob()
+  const finalName = await freeName(dir, name)
+  const handle = await dir.getFileHandle(finalName, { create: true })
+  const writable = await handle.createWritable()
+  await writable.write(blob)
+  await writable.close()
+  return finalName
+}

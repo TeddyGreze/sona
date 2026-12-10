@@ -19,7 +19,7 @@ export function LoadingStrip({ state }: { state: TrackState }) {
   const now = useNow(waiting)
   const remaining = waiting ? Math.ceil((state.waitUntil ?? 0) - now) : 0
 
-  let label = 'Analyse du lien…'
+  let label = state.status === 'queued' ? 'En attente : d’autres pistes sont en cours de préparation…' : 'Analyse du lien…'
   let progress: number | null = null
   if (state.status === 'downloading') {
     if (remaining > 0 && state.progress === 0) {

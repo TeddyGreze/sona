@@ -53,6 +53,14 @@ Le démarrage signale une version de plus de 60 jours.
 Les suggestions de coupe viennent de SponsorBlock (segments « hors musique » sur YouTube, interrogés par préfixe
 de hash : l'identifiant exact de la vidéo n'est pas envoyé), des chapitres de la vidéo et de la détection de silence.
 
+**Plusieurs pistes.** Collez plusieurs liens d'un coup (une ligne ou un espace entre chaque), ajoutez-en à
+la volée ou cochez des pistes dans une playlist : une file d'attente apparaît. Les doublons sont ignorés.
+Cliquez sur une piste pour ajuster sa découpe, ses fondus ou ses métadonnées ; les réglages d'export (format,
+qualité, pochette, coupe automatique, numérotation) s'appliquent au reste du lot. Le lot se récupère en `.zip`
+ou, sur Chrome et Edge, directement dans un dossier de votre choix. Une piste en erreur n'arrête jamais les autres.
+Concurrence réglable : `MUSIC_WORKERS` (3 analyses/téléchargements simultanés) et `MUSIC_ENCODERS`
+(2 conversions simultanées). Les Mix YouTube sont limités à leurs 25 premières pistes.
+
 **Qualité.** « Original, sans ré-encodage » copie le flux source tel quel (proposé quand le format le permet et sans
 fondu ; la coupe se cale alors sur les trames audio, à ~20 ms près). Exporter en FLAC ou WAV depuis une source
 compressée n'améliore pas la qualité : l'interface le dit.
