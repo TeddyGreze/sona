@@ -1,4 +1,4 @@
-# Musique
+# Sona
 
 Une petite application locale pour récupérer l'audio d'une vidéo ou d'un son en ligne, couper ce qui
 dépasse et l'exporter proprement tagué. Collez un lien, ajustez, exportez.
@@ -46,8 +46,8 @@ sudo apt install ffmpeg nodejs npm   # si la version de Node.js est inférieure 
 Puis, dans tous les cas :
 
 ```sh
-git clone https://github.com/TeddyGreze/NOM_DU_REPO.git
-cd NOM_DU_REPO
+git clone https://github.com/TeddyGreze/sona.git
+cd sona
 uv sync                           # Python, yt-dlp et dépendances
 npm --prefix frontend ci          # dépendances de l'interface
 npm --prefix frontend run build   # compile l'interface
