@@ -137,3 +137,11 @@ def test_ensure_audio_only_strips_video(tmp_path):
 
 def test_ensure_audio_only_keeps_pure_audio(opus_source):
     assert audio.ensure_audio_only(opus_source) == opus_source
+
+
+def test_peaks_rate_bounds_memory_for_long_tracks():
+    assert audio.peaks_rate(240) == 8000
+    # 4 h de mix : le PCM décodé doit rester sous ~16 Mo (8 M échantillons de 2 octets)
+    assert audio.peaks_rate(4 * 3600) * 4 * 3600 <= 8_000_000
+    assert audio.peaks_rate(4 * 3600) >= 400
+    assert audio.peaks_rate(0) == 8000

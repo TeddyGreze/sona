@@ -19,6 +19,7 @@ from .validation import InvalidInput
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 PEAKS_RATE = 8000
+PEAKS_MAX_SAMPLES = 8_000_000  # ~16 Mo de PCM, quelle que soit la durée
 
 
 class AudioError(RuntimeError):
@@ -110,11 +111,19 @@ def ensure_audio_only(path: Path) -> Path:
     return dst
 
 
-def compute_peaks(path: Path, buckets: int = 1600) -> list[float]:
-    """Enveloppe (max absolu par tranche, 0..1) calculée sur un mixage mono 8 kHz."""
+def peaks_rate(duration: float) -> int:
+    """Fréquence de décodage pour la forme d'onde : 8 kHz, abaissée pour les très longs contenus."""
+    if duration <= 0:
+        return PEAKS_RATE
+    return max(400, min(PEAKS_RATE, int(PEAKS_MAX_SAMPLES / duration)))
+
+
+def compute_peaks(path: Path, buckets: int = 1600, duration: float | None = None) -> list[float]:
+    """Enveloppe (max absolu par tranche, 0..1) calculée sur un mixage mono basse fréquence."""
+    rate = peaks_rate(duration if duration is not None else probe(path).duration)
     res = _run(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
-         "-map", "0:a:0", "-ac", "1", "-ar", str(PEAKS_RATE), "-f", "s16le", "-"],
+         "-map", "0:a:0", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
         timeout=600,
     )
     if res.returncode != 0:

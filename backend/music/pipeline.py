@@ -146,7 +146,7 @@ def prepare_track(job: Job, settings: Settings) -> None:
 
         track.source = audio.ensure_audio_only(source)
         track.probe = audio.probe(track.source)
-        peaks_future = pool.submit(audio.compute_peaks, track.source, settings.peaks_buckets)
+        peaks_future = pool.submit(audio.compute_peaks, track.source, settings.peaks_buckets, track.probe.duration)
         silences = audio.detect_silences(track.source)
         track.peaks = peaks_future.result()
         offtopic = sb_future.result() if sb_future else []
