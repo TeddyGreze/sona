@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import warnings
 from pathlib import Path
 
 from mutagen.flac import FLAC, Picture
@@ -19,6 +20,9 @@ from .lyrics import Lyrics, parse_lrc
 from .titles import Meta
 
 MAX_COVER_PX = 1200
+# Images piégées (bombes de décompression) : refusées avant décodage au-delà de 40 Mpx.
+MAX_SOURCE_PIXELS = 40_000_000
+Image.MAX_IMAGE_PIXELS = MAX_SOURCE_PIXELS
 
 
 def prepare_cover(image_bytes: bytes, square: bool) -> bytes | None:
@@ -26,9 +30,13 @@ def prepare_cover(image_bytes: bytes, square: bool) -> bytes | None:
     if not image_bytes:
         return None
     try:
-        img = Image.open(io.BytesIO(image_bytes))
-        img.load()
-    except (UnidentifiedImageError, OSError, ValueError):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            img = Image.open(io.BytesIO(image_bytes))  # lit seulement l'en-tête
+            if img.width * img.height > MAX_SOURCE_PIXELS:
+                return None
+            img.load()
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
         return None
     img = img.convert("RGB")
     if square:

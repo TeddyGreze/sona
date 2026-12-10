@@ -54,3 +54,25 @@ def test_fetch_refuses_disallowed_and_broken(tmp_path):
     with pytest.raises(covers.CoverRefused):
         store.get("https://evil.example/a.jpg")
     assert store.get("https://is1-ssl.mzstatic.com/missing.jpg") is None
+
+
+def test_oversized_cover_download_is_abandoned(tmp_path):
+    def handler(request):
+        return httpx.Response(200, content=b"\xff" * (20 * 1024 * 1024), headers={"content-type": "image/jpeg"})
+
+    http = Http(transport=httpx.MockTransport(handler), min_intervals={})
+    assert covers.CoverStore(tmp_path, http).get("https://is1-ssl.mzstatic.com/huge.jpg") is None
+
+
+def test_cover_redirect_outside_allowed_hosts_is_refused(tmp_path):
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.host)
+        if request.url.host == "coverartarchive.org":
+            return httpx.Response(307, headers={"Location": "https://evil.example/x.jpg"})
+        return httpx.Response(200, content=jpeg(100, 100), headers={"content-type": "image/jpeg"})
+
+    http = Http(transport=httpx.MockTransport(handler), min_intervals={})
+    assert covers.CoverStore(tmp_path, http).get("https://coverartarchive.org/release-group/x/front-1200") is None
+    assert seen == ["coverartarchive.org"]

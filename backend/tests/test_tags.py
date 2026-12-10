@@ -137,3 +137,16 @@ def test_plain_lyrics_only(encoded):
         assert MP4(path).tags["\xa9lyr"] == [PLAIN]
     else:
         assert f["lyrics"][0] == PLAIN
+
+
+def test_prepare_cover_ignores_decompression_bomb():
+    buf = io.BytesIO()
+    Image.new("1", (20000, 20000)).save(buf, "PNG", optimize=True)  # 47 ko, 400 Mpx
+    assert len(buf.getvalue()) < 100_000
+    assert tags.prepare_cover(buf.getvalue(), square=True) is None
+
+
+def test_prepare_cover_ignores_oversized_but_valid_images():
+    buf = io.BytesIO()
+    Image.new("RGB", (8000, 6000)).save(buf, "JPEG", quality=10)  # 48 Mpx, au-delà du plafond de 40 Mpx
+    assert tags.prepare_cover(buf.getvalue(), square=False) is None
