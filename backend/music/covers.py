@@ -17,6 +17,7 @@ from .metadata import Http
 from .tags import prepare_cover
 
 ALLOWED_SUFFIXES = ("mzstatic.com", "dzcdn.net", "coverartarchive.org", "archive.org")
+MAX_COVER_BYTES = 15 * 1024 * 1024
 
 
 class CoverRefused(ValueError):
@@ -51,7 +52,8 @@ class CoverStore:
         if path.exists():
             return path.read_bytes()
         try:
-            raw = self.http.get_bytes(url)
+            # Chaque redirection doit rester sur un hôte autorisé (Cover Art Archive → archive.org).
+            raw = self.http.get_bytes(url, MAX_COVER_BYTES, allow=is_allowed)
         except httpx.HTTPError:
             return None
         data = prepare_cover(raw or b"", square=False)

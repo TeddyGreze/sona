@@ -20,6 +20,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from . import netguard
+
 try:
     _VERSION = version("music")
 except PackageNotFoundError:  # pragma: no cover
@@ -65,9 +67,11 @@ class Http:
         cache_size: int = 256,
         timeout: float = 8.0,
     ) -> None:
-        self.client = httpx.Client(
+        self.client = netguard.client(
             transport=transport, timeout=timeout, follow_redirects=True, headers={"User-Agent": USER_AGENT}
         )
+        self._transport = transport
+        self._timeout = timeout
         intervals = DEFAULT_INTERVALS if min_intervals is None else min_intervals
         self._limiters = {host: RateLimiter(v) for host, v in intervals.items()}
         self._cache: OrderedDict[str, Any] = OrderedDict()
@@ -106,12 +110,17 @@ class Http:
             res.raise_for_status()
             raise
 
-    def get_bytes(self, url: str) -> bytes | None:
+    def get_bytes(self, url: str, max_bytes: int, allow=None) -> bytes | None:
+        """Image ou fichier plafonné à `max_bytes` ; `allow` filtre chaque étape de redirection."""
         limiter = self._limiters.get(urlsplit(url).hostname or "")
         if limiter:
             limiter.wait()
-        res = self.client.get(url)
-        return res.content if res.status_code == 200 else None
+        with netguard.client(
+            allow=allow, transport=self._transport, timeout=self._timeout, follow_redirects=True,
+            headers={"User-Agent": USER_AGENT},
+        ) as c:
+            got = netguard.fetch_bytes(c, url, max_bytes)
+        return got[0] if got else None
 
 
 class LookupFailed(Exception):

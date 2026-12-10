@@ -85,7 +85,7 @@ def test_latest_version_from_pypi(monkeypatch, project, tmp_path):
         def json():
             return {"info": {"version": "2027.02.01"}}
 
-    monkeypatch.setattr(updater.httpx, "get", lambda *a, **k: Res())
+    monkeypatch.setattr(updater.netguard, "get", lambda *a, **k: Res())
     up = make(project, tmp_path, FakeRunner())
     status = up.status(refresh=True)
     assert status["latest"] == "2027.02.01" and status["updateAvailable"] is True

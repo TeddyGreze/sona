@@ -18,6 +18,8 @@ from typing import Any
 
 import httpx
 
+from . import netguard
+
 PYPI_URL = "https://pypi.org/pypi/yt-dlp/json"
 PACKAGES = ("yt-dlp", "yt-dlp-ejs")
 MANUAL = "uv sync --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs"
@@ -85,7 +87,7 @@ class Updater:
         fetched_at, version = self._latest
         if refresh or time.time() - fetched_at > 3600:
             try:
-                res = httpx.get(PYPI_URL, timeout=6)
+                res = netguard.get(PYPI_URL, timeout=6)
                 version = res.json()["info"]["version"] if res.status_code == 200 else version
             except (httpx.HTTPError, ValueError, KeyError):
                 pass

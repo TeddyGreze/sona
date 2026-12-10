@@ -13,12 +13,17 @@ import httpx
 import yt_dlp
 from yt_dlp.utils import DownloadCancelled, DownloadError, ExtractorError
 
+from . import netguard
 from .cancel import CancelToken, Cancelled
 from .config import settings
 from .doctor import js_runtime
 from .validation import InvalidInput, normalize_url
 
 MAX_PLAYLIST_ENTRIES = 200
+MAX_THUMBNAIL_BYTES = 15 * 1024 * 1024
+
+# Toute connexion de yt-dlp vers une adresse locale ou privée est refusée (anti-SSRF).
+netguard.install_ytdlp_guard()
 # Les Mix YouTube sont sans fin : yt-dlp paginerait jusqu'à la limite (≈13 s pour 200).
 MIX_MAX_ENTRIES = 25
 
@@ -102,6 +107,7 @@ def _options(**extra: Any) -> dict[str, Any]:
 
 
 _ERROR_RULES: list[tuple[tuple[str, ...], str]] = [
+    (("adresse locale ou privée",), netguard.BLOCKED_MESSAGE),
     (("could not find firefox", "firefox cookies database", "failed to decrypt", "could not copy chrome cookie"),
      "Impossible de lire les cookies de Firefox : vérifiez qu'il est installé et connecté, ou importez un cookies.txt."),
     (("private video", "is private", "this video is private"), "Cette vidéo est privée."),
@@ -207,7 +213,7 @@ def quick_preview(url: str, timeout: float = 3.0) -> dict[str, Any] | None:
     if not endpoint:
         return None
     try:
-        data = httpx.get(endpoint, timeout=timeout, follow_redirects=True).json()
+        data = netguard.get(endpoint, timeout=timeout).json()
     except (httpx.HTTPError, ValueError):
         return None
     if not isinstance(data, dict) or not data.get("title"):
@@ -314,16 +320,17 @@ def fetch_cover(info: dict[str, Any], timeout: float = 8.0) -> bytes | None:
     thumbs = [t.get("url") for t in reversed(info.get("thumbnails") or []) if t.get("url")]
     candidates = [info.get("thumbnail"), *thumbs]
     seen: set[str] = set()
-    with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+    # Les URL de miniatures viennent de la page analysée : garde réseau et taille plafonnée.
+    with netguard.client(timeout=timeout, follow_redirects=True) as client:
         for url in candidates:
             if not url or url in seen:
                 continue
             seen.add(url)
             try:
                 normalize_url(url)
-                res = client.get(url)
+                got = netguard.fetch_bytes(client, url, MAX_THUMBNAIL_BYTES)
             except (InvalidInput, httpx.HTTPError):
                 continue
-            if res.status_code == 200 and res.headers.get("content-type", "").startswith("image/"):
-                return res.content
+            if got and got[1].startswith("image/"):
+                return got[0]
     return None

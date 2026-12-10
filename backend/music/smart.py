@@ -10,6 +10,8 @@ from dataclasses import dataclass
 
 import httpx
 
+from . import netguard
+
 SPONSORBLOCK_API = "https://sponsor.ajay.app/api/skipSegments/{prefix}"
 EDGE_S = 1.0          # un segment qui commence/finit à moins d'1 s d'un bord « touche » ce bord
 MIN_SILENCE_S = 0.3
@@ -35,7 +37,7 @@ def fetch_sponsorblock(video_id: str, timeout: float = 4.0) -> list[tuple[float,
     """
     prefix = hashlib.sha256(video_id.encode()).hexdigest()[:4]
     try:
-        res = httpx.get(
+        res = netguard.get(
             SPONSORBLOCK_API.format(prefix=prefix),
             params={"categories": json.dumps(["music_offtopic"])},
             timeout=timeout,

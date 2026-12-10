@@ -21,7 +21,7 @@ from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import audio, covers, doctor, extract, metadata, updater
+from . import audio, covers, doctor, extract, metadata, netguard, updater
 from .cache import Cache
 from .config import Settings
 from .jobs import JobStore
@@ -382,6 +382,13 @@ def create_app(
     @app.post("/api/tracks")
     async def create_track(body: TrackBody) -> dict:
         url = normalize_url(body.url)
+        try:
+            # Un nom de domaine qui pointe vers le réseau local est refusé d'emblée, avec un message clair.
+            await asyncio.to_thread(netguard.check_url, url)
+        except netguard.BlockedAddress as exc:
+            raise InvalidInput(netguard.BLOCKED_MESSAGE) from exc
+        except OSError:
+            pass  # résolution impossible (hors ligne) : l'analyse dira ce qu'il en est
         job = store.create("track")
         job.payload = Track(url=url, dir=cache.new_dir(job.id), as_playlist=body.playlist)
         job.publish(job.payload.public())
