@@ -1,3 +1,4 @@
+import { safeHttpUrl } from '../lib/safeUrl'
 import { formatDuration } from '../lib/time'
 import type { Meta, SourceInfo } from '../types'
 import { ExternalIcon, ListIcon } from './Icons'
@@ -68,8 +69,8 @@ export function TrackHeader(p: Props) {
               {kbps ? ` ${kbps} kb/s` : ''}
             </span>
           ) : null}
-          {p.webpageUrl ? (
-            <a href={p.webpageUrl} target="_blank" rel="noreferrer noopener">
+          {safeHttpUrl(p.webpageUrl) ? (
+            <a href={safeHttpUrl(p.webpageUrl)!} target="_blank" rel="noreferrer noopener">
               Source <ExternalIcon width={12} height={12} />
             </a>
           ) : null}
