@@ -54,6 +54,32 @@ _MEDIA_TYPES = {
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 DEV_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
 
+# Politique de contenu : scripts uniquement depuis l'appli ; styles inline permis (animations de
+# motion, positions calculées de la forme d'onde) ; images https (miniatures des plateformes) ;
+# audio local ou blob (pré-écoute) ; aucun cadre, aucun plugin.
+CSP = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "media-src 'self' blob:",
+    "connect-src 'self'",
+    "font-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+])
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CSP,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+}
+
 
 class TrackBody(BaseModel):
     url: str = Field(max_length=4096)
@@ -230,6 +256,11 @@ def create_app(
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
+        response = await _guard(request, call_next)
+        response.headers.update(SECURITY_HEADERS)
+        return response
+
+    async def _guard(request: Request, call_next):
         # Protège contre le DNS rebinding et les requêtes envoyées par d'autres sites.
         if request.headers.get("host", "") not in allowed_hosts:
             return JSONResponse({"detail": "Hôte non autorisé."}, status_code=400)
