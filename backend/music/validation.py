@@ -78,6 +78,9 @@ def _is_private_host(host: str) -> bool:
 def sanitize_filename(name: str) -> str:
     """Produit un nom de fichier valide sous Windows, macOS et Linux."""
     text = unicodedata.normalize("NFC", name or "")
+    # Caractères invisibles ou de direction (U+202E, largeur nulle, BOM…) : ils permettent de faire
+    # passer « gpj.exe » pour « exe.jpg » à l'affichage.
+    text = "".join(c for c in text if unicodedata.category(c) not in ("Cf", "Cc", "Co", "Cs"))
     text = _FORBIDDEN_CHARS.sub(" ", text)
     text = re.sub(r"\s+", " ", text).strip(" .")
     if len(text) > MAX_FILENAME_LENGTH:

@@ -88,3 +88,19 @@ class TestValidateRange:
     def test_nan(self):
         with pytest.raises(InvalidInput):
             validate_range(float("nan"), 5, 100)
+
+
+class TestInvisibleCharacters:
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ("Hit‮gpj.exe", "Hitgpj.exe"),        # inversion droite-à-gauche (usurpation d'extension)
+            ("A⁦B⁩C", "ABC"),                   # isolats bidirectionnels
+            ("Ti​tre‍", "Titre"),               # espaces et liants de largeur nulle
+            ("﻿Song", "Song"),                       # BOM
+            ("Stromae – Papaoutai", "Stromae – Papaoutai"),  # lettres et ponctuation normales intactes
+            ("Beyoncé · 日本語", "Beyoncé · 日本語"),
+        ],
+    )
+    def test_strips_format_and_control_characters(self, raw, expected):
+        assert sanitize_filename(raw) == expected
