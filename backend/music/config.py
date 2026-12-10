@@ -24,6 +24,10 @@ class Settings:
     purge_interval_s: int = 600
     max_duration_s: int = 4 * 3600
     peaks_buckets: int = 1600
+    # Analyses/téléchargements simultanés (au-delà, YouTube finit par répondre 429).
+    workers: int = field(default_factory=lambda: int(_env("WORKERS", "3")))
+    # Conversions ffmpeg simultanées (CPU).
+    encoders: int = field(default_factory=lambda: int(_env("ENCODERS", "2")))
     sponsorblock: bool = field(default_factory=lambda: _env("SPONSORBLOCK", "1") != "0")
 
 

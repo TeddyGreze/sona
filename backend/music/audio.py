@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import formats
+from .cancel import CancelToken, Cancelled
 from .validation import InvalidInput
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
@@ -45,11 +46,28 @@ class ExportSpec:
     fade_out: float = 0.0
 
 
-def _run(args: list[str], timeout: float = 120) -> subprocess.CompletedProcess[bytes]:
+def _run(args: list[str], timeout: float = 120, token: CancelToken | None = None) -> subprocess.CompletedProcess[bytes]:
+    """Lance une commande (liste d'arguments, jamais de shell), tuable via `token`."""
+    if token:
+        token.check()
     try:
-        return subprocess.run(args, capture_output=True, timeout=timeout, check=False, creationflags=_NO_WINDOW)
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_NO_WINDOW)
     except FileNotFoundError as exc:
         raise AudioError(f"{args[0]} est introuvable : installez ffmpeg.") from exc
+    if token:
+        token.register(proc)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        proc.kill()
+        proc.communicate()
+        raise AudioError("ffmpeg a mis trop de temps à répondre.") from exc
+    finally:
+        if token:
+            token.unregister(proc)
+    if token:
+        token.check()
+    return subprocess.CompletedProcess(args, proc.returncode, out, err)
 
 
 def probe(path: Path) -> Probe:
@@ -92,7 +110,7 @@ def has_video(path: Path) -> bool:
 _AUDIO_CONTAINERS = {"aac": ".m4a", "alac": ".m4a", "opus": ".webm", "vorbis": ".webm", "mp3": ".mp3", "flac": ".flac"}
 
 
-def ensure_audio_only(path: Path) -> Path:
+def ensure_audio_only(path: Path, token: CancelToken | None = None) -> Path:
     """Si la source contient de la vidéo (TikTok, Instagram…), n'en garde que l'audio, sans ré-encodage."""
     if not has_video(path):
         return path
@@ -104,6 +122,7 @@ def ensure_audio_only(path: Path) -> Path:
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(path),
          "-map", "0:a:0", "-vn", *codec_args, str(dst)],
         timeout=600,
+        token=token,
     )
     if res.returncode != 0:
         raise AudioError("Impossible d'extraire la piste audio.")
@@ -118,13 +137,16 @@ def peaks_rate(duration: float) -> int:
     return max(400, min(PEAKS_RATE, int(PEAKS_MAX_SAMPLES / duration)))
 
 
-def compute_peaks(path: Path, buckets: int = 1600, duration: float | None = None) -> list[float]:
+def compute_peaks(
+    path: Path, buckets: int = 1600, duration: float | None = None, token: CancelToken | None = None
+) -> list[float]:
     """Enveloppe (max absolu par tranche, 0..1) calculée sur un mixage mono basse fréquence."""
     rate = peaks_rate(duration if duration is not None else probe(path).duration)
     res = _run(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
          "-map", "0:a:0", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
         timeout=600,
+        token=token,
     )
     if res.returncode != 0:
         raise AudioError("Impossible de décoder l'audio.")
@@ -144,11 +166,14 @@ def compute_peaks(path: Path, buckets: int = 1600, duration: float | None = None
 _SILENCE_RE = re.compile(rb"silence_(start|end): (-?[\d.]+)")
 
 
-def detect_silences(path: Path, noise_db: int = -45, min_duration: float = 0.4) -> list[tuple[float, float]]:
+def detect_silences(
+    path: Path, noise_db: int = -45, min_duration: float = 0.4, token: CancelToken | None = None
+) -> list[tuple[float, float]]:
     res = _run(
         ["ffmpeg", "-hide_banner", "-nostdin", "-i", str(path), "-map", "0:a:0",
          "-af", f"silencedetect=noise={noise_db}dB:d={min_duration}", "-f", "null", "-"],
         timeout=600,
+        token=token,
     )
     silences: list[tuple[float, float]] = []
     start: float | None = None
@@ -202,13 +227,18 @@ def export(
     dst: Path,
     spec: ExportSpec,
     on_progress: Callable[[float], None] | None = None,
+    token: CancelToken | None = None,
 ) -> None:
+    if token:
+        token.check()
     source = probe(src)
     args = build_export_args(src, dst, spec, source.codec)
     length = spec.end - spec.start
     proc = subprocess.Popen(
         args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_NO_WINDOW
     )
+    if token:
+        token.register(proc)
     assert proc.stdout is not None
     for raw in proc.stdout:
         line = raw.decode(errors="replace").strip()
@@ -219,7 +249,13 @@ def export(
                 continue
             on_progress(min(max(done / length, 0.0), 0.99))
     stderr = proc.stderr.read().decode(errors="replace") if proc.stderr else ""
-    if proc.wait() != 0:
+    code = proc.wait()
+    if token:
+        token.unregister(proc)
+        if token.cancelled:
+            dst.unlink(missing_ok=True)
+            raise Cancelled()
+    if code != 0:
         dst.unlink(missing_ok=True)
         raise AudioError(f"La conversion a échoué. {stderr.strip()[-300:]}")
     if on_progress:

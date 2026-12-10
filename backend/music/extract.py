@@ -11,13 +11,16 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import httpx
 import yt_dlp
-from yt_dlp.utils import DownloadError, ExtractorError
+from yt_dlp.utils import DownloadCancelled, DownloadError, ExtractorError
 
+from .cancel import CancelToken, Cancelled
 from .config import settings
 from .doctor import js_runtime
 from .validation import InvalidInput, normalize_url
 
 MAX_PLAYLIST_ENTRIES = 200
+# Les Mix YouTube sont sans fin : yt-dlp paginerait jusqu'à la limite (≈13 s pour 200).
+MIX_MAX_ENTRIES = 25
 
 
 class SourceError(Exception):
@@ -30,6 +33,7 @@ class AnalyzeResult:
     info: dict[str, Any]
     entries: list[dict[str, Any]] = field(default_factory=list)
     playlist_url: str | None = None
+    is_mix: bool = False
 
 
 class _SilentLogger:
@@ -96,14 +100,28 @@ def friendly_error(exc: BaseException) -> str:
     return "Impossible de récupérer ce lien. Vérifiez qu'il est public, ou mettez yt-dlp à jour."
 
 
-def _playlist_hint(url: str) -> str | None:
+def is_mix(list_id: str | None) -> bool:
+    """Mix automatique YouTube (« RD… »), à l'exception des albums YouTube Music (« RDCLAK… »)."""
+    return bool(list_id) and list_id.startswith("RD") and not list_id.startswith("RDCLAK")
+
+
+def _list_id(url: str) -> str | None:
     parts = urlsplit(url)
     host = (parts.hostname or "").lower()
     if "youtube.com" in host or "youtu.be" in host:
-        list_id = parse_qs(parts.query).get("list", [None])[0]
-        if list_id and ("v" in parse_qs(parts.query) or "youtu.be" in host):
-            return f"https://www.youtube.com/playlist?list={list_id}"
+        return parse_qs(parts.query).get("list", [None])[0]
     return None
+
+
+def _playlist_hint(url: str) -> str | None:
+    """Lien à analyser pour voir la playlist d'une vidéo ouverte depuis une playlist."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    list_id = _list_id(url)
+    if not list_id or not ("v" in parse_qs(parts.query) or "youtu.be" in host):
+        return None
+    # YouTube refuse /playlist?list=RD… (« unviewable ») : un Mix se lit depuis l'URL watch.
+    return url if is_mix(list_id) else f"https://www.youtube.com/playlist?list={list_id}"
 
 
 def _entry(e: dict[str, Any]) -> dict[str, Any]:
@@ -157,10 +175,16 @@ def quick_preview(url: str, timeout: float = 3.0) -> dict[str, Any] | None:
     }
 
 
-def analyze(raw_url: str) -> AnalyzeResult:
+def analyze(raw_url: str, as_playlist: bool = False) -> AnalyzeResult:
     url = normalize_url(raw_url)
+    mix = is_mix(_list_id(url))
+    extra: dict[str, Any] = {}
+    if as_playlist:
+        extra["noplaylist"] = False
+        if mix:
+            extra["playlistend"] = MIX_MAX_ENTRIES
     try:
-        with yt_dlp.YoutubeDL(_options()) as ydl:
+        with yt_dlp.YoutubeDL(_options(**extra)) as ydl:
             info = ydl.extract_info(url, download=False)
     except (DownloadError, ExtractorError) as exc:
         raise SourceError(friendly_error(exc)) from exc
@@ -172,7 +196,7 @@ def analyze(raw_url: str) -> AnalyzeResult:
         entries = [e for e in entries if e["url"]]
         if not entries:
             raise SourceError("Cette playlist est vide ou privée.")
-        return AnalyzeResult("playlist", info, entries)
+        return AnalyzeResult("playlist", info, entries, is_mix=mix)
 
     if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
         raise SourceError("Les directs ne sont pas pris en charge : attendez la fin de la diffusion.")
@@ -182,14 +206,12 @@ def analyze(raw_url: str) -> AnalyzeResult:
     return AnalyzeResult("track", info, playlist_url=_playlist_hint(url))
 
 
-def download(
-    info: dict[str, Any],
-    dest_dir: Path,
-    on_progress: Callable[[float], None] | None = None,
-) -> Path:
-    """Télécharge la meilleure piste audio dans `dest_dir/source.<ext>`."""
-
+def _progress_hook(
+    on_progress: Callable[[float], None] | None, token: CancelToken | None
+) -> Callable[[dict[str, Any]], None]:
     def hook(d: dict[str, Any]) -> None:
+        if token and token.cancelled:
+            raise DownloadCancelled("annulé par l'utilisateur")
         if d.get("status") != "downloading" or on_progress is None:
             return
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
@@ -198,16 +220,30 @@ def download(
         elif d.get("fragment_count"):
             on_progress(min((d.get("fragment_index") or 0) / d["fragment_count"], 1.0))
 
+    return hook
+
+
+def download(
+    info: dict[str, Any],
+    dest_dir: Path,
+    on_progress: Callable[[float], None] | None = None,
+    token: CancelToken | None = None,
+) -> Path:
+    """Télécharge la meilleure piste audio dans `dest_dir/source.<ext>`."""
     opts = _options(
         outtmpl={"default": str(dest_dir / "source.%(ext)s")},
-        progress_hooks=[hook],
+        progress_hooks=[_progress_hook(on_progress, token)],
         paths={"home": str(dest_dir), "temp": str(dest_dir)},
         overwrites=True,
     )
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.process_ie_result(copy.deepcopy(info), download=True)
+    except DownloadCancelled as exc:
+        raise Cancelled() from exc
     except (DownloadError, ExtractorError) as exc:
+        if token and token.cancelled:
+            raise Cancelled() from exc
         raise SourceError(friendly_error(exc)) from exc
 
     files = [p for p in dest_dir.glob("source.*") if not p.name.endswith((".part", ".ytdl"))]

@@ -30,14 +30,14 @@ def jpeg(w=1280, h=720) -> bytes:
 
 @pytest.fixture
 def client(tmp_path, monkeypatch, opus_source):
-    def fake_download(info, dest, on_progress=None):
+    def fake_download(info, dest, on_progress=None, token=None):
         on_progress and on_progress(0.5)
         dst = dest / "source.webm"
         shutil.copy(opus_source, dst)
         return dst
 
     monkeypatch.setattr(extract, "quick_preview", lambda url: {"title": "prévisualisation", "uploader": "x", "thumbnail": None})
-    monkeypatch.setattr(extract, "analyze", lambda url: extract.AnalyzeResult("track", dict(INFO)))
+    monkeypatch.setattr(extract, "analyze", lambda url, as_playlist=False: extract.AnalyzeResult("track", dict(INFO)))
     monkeypatch.setattr(extract, "download", fake_download)
     monkeypatch.setattr(extract, "fetch_cover", lambda info: jpeg())
     monkeypatch.setattr(smart, "fetch_sponsorblock", lambda vid: [(0.0, 2.0)])
@@ -158,8 +158,99 @@ def test_youtube_forced_wait_is_exposed(client, monkeypatch):
 
     wait_until = int(time.time()) + 30
     monkeypatch.setattr(
-        extract, "analyze", lambda url: extract.AnalyzeResult("track", dict(INFO, available_at=wait_until))
+        extract, "analyze", lambda url, as_playlist=False: extract.AnalyzeResult("track", dict(INFO, available_at=wait_until))
     )
     _, states = ready_track(client)
     downloading = [s for s in states if s["status"] == "downloading"]
     assert downloading and downloading[0]["waitUntil"] == wait_until
+
+
+def batch_body(track_ids, **extra):
+    body = {
+        "items": [
+            {"trackId": t, "start": 0, "end": 5, "fadeIn": 0, "fadeOut": 0, "title": "One More Time", "artist": "Daft Punk", "album": ""}
+            for t in track_ids
+        ],
+        "format": "mp3", "quality": "original", "squareCover": True, "includeCover": True, "numbered": False,
+    }
+    body.update(extra)
+    return body
+
+
+def test_batch_export_zip_with_collisions_and_cleanup(client, tmp_path):
+    import zipfile
+
+    ids = [ready_track(client)[0] for _ in range(2)]
+    res = client.post("/api/batches", json=batch_body(ids))
+    assert res.status_code == 200, res.text
+    batch_id = res.json()["id"]
+    states = events(client, f"/api/batches/{batch_id}/events")
+    final = states[-1]
+    assert final["status"] == "done" and final["progress"] == 1
+    assert [i["filename"] for i in final["items"]] == ["Daft Punk - One More Time.mp3", "Daft Punk - One More Time (2).mp3"]
+
+    zip_res = client.get(f"/api/batches/{batch_id}/zip")
+    assert zip_res.status_code == 200
+    assert "attachment" in zip_res.headers["content-disposition"]
+    path = tmp_path / "lot.zip"
+    path.write_bytes(zip_res.content)
+    with zipfile.ZipFile(path) as zf:
+        assert zf.namelist() == ["Daft Punk - One More Time.mp3", "Daft Punk - One More Time (2).mp3"]
+        assert all(i.compress_type == zipfile.ZIP_STORED for i in zf.infolist())
+    # L'archive est supprimée du disque après l'envoi
+    assert not list((tmp_path / "cache").rglob("*.zip"))
+
+
+def test_batch_numbered_and_single_file_download(client):
+    ids = [ready_track(client)[0] for _ in range(2)]
+    batch_id = client.post("/api/batches", json=batch_body(ids, numbered=True)).json()["id"]
+    final = events(client, f"/api/batches/{batch_id}/events")[-1]
+    assert [i["filename"] for i in final["items"]] == ["01 - Daft Punk - One More Time.mp3", "02 - Daft Punk - One More Time.mp3"]
+    one = client.get(f"/api/batches/{batch_id}/files/1")
+    assert one.status_code == 200 and len(one.content) == final["items"][1]["size"]
+
+
+def test_batch_failure_is_isolated(client, monkeypatch):
+    from music import audio
+
+    ids = [ready_track(client)[0] for _ in range(2)]
+    real_export = audio.export
+
+    def flaky(src, dst, spec, on_progress=None, token=None):
+        if spec.start == 1:
+            raise audio.AudioError("La conversion a échoué.")
+        return real_export(src, dst, spec, on_progress, token)
+
+    monkeypatch.setattr(audio, "export", flaky)
+    body = batch_body(ids)
+    body["items"][0]["start"] = 1
+    batch_id = client.post("/api/batches", json=body).json()["id"]
+    final = events(client, f"/api/batches/{batch_id}/events")[-1]
+    assert final["status"] == "done"
+    assert [i["status"] for i in final["items"]] == ["error", "done"]
+    assert final["items"][0]["error"]
+
+
+def test_batch_rejects_unknown_track(client):
+    res = client.post("/api/batches", json=batch_body(["nope"]))
+    assert res.status_code == 422
+
+
+def test_delete_track_cancels_and_forgets(client):
+    track_id, _ = ready_track(client)
+    assert client.delete(f"/api/tracks/{track_id}").status_code == 204
+    assert client.get(f"/api/tracks/{track_id}/audio").status_code == 404
+
+
+def test_create_track_as_playlist_flag(client, monkeypatch):
+    seen = {}
+
+    def fake(url, as_playlist=False):
+        seen["as_playlist"] = as_playlist
+        return extract.AnalyzeResult("playlist", {"title": "P"}, [{"id": "a", "title": "A", "url": "https://x.com/a"}], is_mix=True)
+
+    monkeypatch.setattr(extract, "analyze", fake)
+    track_id = client.post("/api/tracks", json={"url": "youtu.be/abc", "playlist": True}).json()["id"]
+    final = events(client, f"/api/tracks/{track_id}/events")[-1]
+    assert seen["as_playlist"] is True
+    assert final["status"] == "playlist" and final["isMix"] is True

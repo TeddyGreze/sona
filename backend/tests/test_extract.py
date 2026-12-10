@@ -59,3 +59,61 @@ def test_oembed_endpoint_unknown_platform():
     from music.extract import oembed_endpoint
 
     assert oembed_endpoint("https://example.bandcamp.com/track/x") is None
+
+
+def test_progress_hook_raises_when_cancelled():
+    from yt_dlp.utils import DownloadCancelled
+
+    from music.cancel import CancelToken
+    from music.extract import _progress_hook
+
+    seen = []
+    token = CancelToken()
+    hook = _progress_hook(seen.append, token)
+    hook({"status": "downloading", "downloaded_bytes": 50, "total_bytes": 100})
+    assert seen == [0.5]
+    token.cancel()
+    with pytest.raises(DownloadCancelled):
+        hook({"status": "downloading", "downloaded_bytes": 60, "total_bytes": 100})
+
+
+@pytest.mark.parametrize(
+    "list_id,expected",
+    [("RDdQw4w9WgXcQ", True), ("RDMMdQw4w9WgXcQ", True), ("RDCLAK5uy_kmPRjHDECIcuVwnKsx", False), ("PL123", False)],
+)
+def test_is_mix(list_id, expected):
+    from music.extract import is_mix
+
+    assert is_mix(list_id) is expected
+
+
+def test_playlist_hint_keeps_watch_url_for_mixes():
+    from music.extract import _playlist_hint
+
+    url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ"
+    assert _playlist_hint(url) == url
+    assert _playlist_hint("https://www.youtube.com/watch?v=a&list=PL1") == "https://www.youtube.com/playlist?list=PL1"
+
+
+def test_analyze_as_playlist_caps_mixes(monkeypatch):
+    from music import extract
+
+    captured = {}
+
+    class FakeYDL:
+        def __init__(self, opts):
+            captured.update(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download=False):
+            return {"_type": "playlist", "title": "Mix", "entries": [{"id": "a", "url": "https://www.youtube.com/watch?v=a", "title": "A"}]}
+
+    monkeypatch.setattr(extract.yt_dlp, "YoutubeDL", FakeYDL)
+    result = extract.analyze("https://www.youtube.com/watch?v=x&list=RDx", as_playlist=True)
+    assert result.kind == "playlist" and result.is_mix
+    assert captured["noplaylist"] is False and captured["playlistend"] == extract.MIX_MAX_ENTRIES

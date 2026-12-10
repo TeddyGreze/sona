@@ -1,18 +1,24 @@
-"""Orchestration : d'une URL à une piste prête à éditer, puis d'une sélection à un fichier tagué.
+"""Orchestration : d'une URL à une piste prête à éditer, puis d'une sélection (ou d'un lot) à des fichiers tagués.
 
 Chaque étape publie l'état complet de la tâche : un abonné qui arrive en retard
 reçoit tout de suite un instantané cohérent.
+
+Concurrence : `Runtime.download_slots` borne les analyses/téléchargements simultanés
+(ménage YouTube, évite les 429), `Runtime.encode_slots` borne les ffmpeg lourds (CPU).
 """
 
 from __future__ import annotations
 
+import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from . import audio, extract, formats, smart, tags
+from .cancel import CancelToken, Cancelled
 from .config import Settings
 from .jobs import Job
 from .titles import Meta, suggest_meta
@@ -22,10 +28,27 @@ PROGRESS_MIN_INTERVAL_S = 0.1
 
 
 @dataclass
+class Runtime:
+    settings: Settings
+    download_slots: threading.BoundedSemaphore
+    encode_slots: threading.BoundedSemaphore
+
+    @classmethod
+    def create(cls, settings: Settings) -> Runtime:
+        return cls(
+            settings,
+            threading.BoundedSemaphore(max(1, settings.workers)),
+            threading.BoundedSemaphore(max(1, settings.encoders)),
+        )
+
+
+@dataclass
 class Track:
     url: str
     dir: Path
-    status: str = "resolving"   # resolving → downloading → processing → ready | playlist | error
+    as_playlist: bool = False
+    # queued → resolving → downloading → processing → ready | playlist | error | cancelled
+    status: str = "queued"
     preview: dict[str, Any] | None = None
     info: dict[str, Any] | None = None
     meta: Meta = field(default_factory=Meta)
@@ -35,8 +58,10 @@ class Track:
     peaks: list[float] = field(default_factory=list)
     suggestions: list[smart.Suggestion] = field(default_factory=list)
     entries: list[dict[str, Any]] = field(default_factory=list)
+    is_mix: bool = False
     playlist_url: str | None = None
     error: str | None = None
+    token: CancelToken = field(default_factory=CancelToken, repr=False)
 
     @property
     def cover_path(self) -> Path:
@@ -55,7 +80,7 @@ class Track:
             "preview": self.preview,
         }
         if self.status == "playlist":
-            state.update(title=info.get("title") or "Playlist", entries=self.entries)
+            state.update(title=info.get("title") or "Playlist", entries=self.entries, isMix=self.is_mix)
             return state
         if self.info:
             state.update(
@@ -95,75 +120,102 @@ class Track:
 
 
 class _Throttle:
+    """Limite la fréquence des publications de progression (thread-safe)."""
+
     def __init__(self, fn) -> None:
         self.fn, self.last = fn, 0.0
+        self.lock = threading.Lock()
 
     def __call__(self, value: float) -> None:
         now = time.monotonic()
-        if value >= 1.0 or now - self.last >= PROGRESS_MIN_INTERVAL_S:
+        with self.lock:
+            if value < 1.0 and now - self.last < PROGRESS_MIN_INTERVAL_S:
+                return
             self.last = now
-            self.fn(value)
+        self.fn(value)
 
 
-def prepare_track(job: Job, settings: Settings) -> None:
+def prepare_track(job: Job, rt: Runtime) -> None:
     track: Track = job.payload
+    token = track.token
     publish = lambda final=False: job.publish(track.public(), final=final)  # noqa: E731
     pool = ThreadPoolExecutor(max_workers=3)
     try:
-        preview_future = pool.submit(extract.quick_preview, track.url)
-        analyze_future = pool.submit(extract.analyze, track.url)
-        try:
-            track.preview = preview_future.result(timeout=4)
-            if track.preview and not analyze_future.done():
-                publish()
-        except Exception:  # l'aperçu est un bonus : jamais bloquant
-            pass
+        # L'aperçu oEmbed est léger : hors file d'attente, il s'affiche même si la piste attend son tour.
+        if not track.as_playlist:
+            def on_preview(future) -> None:
+                try:
+                    track.preview = future.result()
+                except Exception:  # l'aperçu est un bonus : jamais bloquant
+                    return
+                if track.preview and track.status in ("queued", "resolving"):
+                    publish()
 
-        result = analyze_future.result()
-        track.info = result.info
-        if result.kind == "playlist":
-            track.status, track.entries = "playlist", result.entries
-            publish(final=True)
-            return
-        track.playlist_url = result.playlist_url
-        track.meta = suggest_meta(result.info)
-        track.status = "downloading"
+            pool.submit(extract.quick_preview, track.url).add_done_callback(on_preview)
+
         publish()
-
-        cover_future = pool.submit(_store_cover, track)
-        is_youtube = (result.info.get("extractor_key") or "").lower().startswith("youtube")
-        sb_future = pool.submit(smart.fetch_sponsorblock, result.info["id"]) if (
-            is_youtube and settings.sponsorblock and result.info.get("id")
-        ) else None
-
-        def on_progress(value: float) -> None:
-            track.progress = value
+        token.wait_slot(rt.download_slots)
+        try:
+            track.status = "resolving"
+            publish()
+            result = extract.analyze(track.url, as_playlist=track.as_playlist)
+            token.check()
+            track.info = result.info
+            if result.kind == "playlist":
+                track.status, track.entries, track.is_mix = "playlist", result.entries, result.is_mix
+                publish(final=True)
+                return
+            track.playlist_url = result.playlist_url
+            track.meta = suggest_meta(result.info)
+            track.status = "downloading"
             publish()
 
-        source = extract.download(result.info, track.dir, _Throttle(on_progress))
+            cover_future = pool.submit(_store_cover, track)
+            is_youtube = (result.info.get("extractor_key") or "").lower().startswith("youtube")
+            sb_future = pool.submit(smart.fetch_sponsorblock, result.info["id"]) if (
+                is_youtube and rt.settings.sponsorblock and result.info.get("id")
+            ) else None
+
+            def on_progress(value: float) -> None:
+                track.progress = value
+                publish()
+
+            source = extract.download(result.info, track.dir, _Throttle(on_progress), token=token)
+        finally:
+            rt.download_slots.release()
+
         track.status, track.progress = "processing", 1.0
         publish()
-
-        track.source = audio.ensure_audio_only(source)
-        track.probe = audio.probe(track.source)
-        peaks_future = pool.submit(audio.compute_peaks, track.source, settings.peaks_buckets, track.probe.duration)
-        silences = audio.detect_silences(track.source)
-        track.peaks = peaks_future.result()
+        token.wait_slot(rt.encode_slots)
+        try:
+            track.source = audio.ensure_audio_only(source, token=token)
+            track.probe = audio.probe(track.source)
+            peaks_future = pool.submit(
+                audio.compute_peaks, track.source, rt.settings.peaks_buckets, track.probe.duration, token
+            )
+            silences = audio.detect_silences(track.source, token=token)
+            track.peaks = peaks_future.result()
+        finally:
+            rt.encode_slots.release()
         offtopic = sb_future.result() if sb_future else []
         track.suggestions = smart.build_suggestions(
             track.probe.duration, silences, result.info.get("chapters") or [], offtopic
         )
         cover_future.result()
+        token.check()
         track.status = "ready"
         publish(final=True)
-    except extract.SourceError as exc:
-        _fail(job, track, str(exc))
-    except InvalidInput as exc:
-        _fail(job, track, str(exc))
-    except audio.AudioError as exc:
+    except Cancelled:
+        track.status, track.error = "cancelled", None
+        publish(final=True)
+    except (extract.SourceError, InvalidInput, audio.AudioError) as exc:
         _fail(job, track, str(exc))
     except Exception as exc:  # dernier filet : jamais de trace brute côté utilisateur
-        _fail(job, track, extract.friendly_error(exc))
+        if token.cancelled:
+            track.status = "cancelled"
+            publish(final=True)
+        else:
+            _fail(job, track, extract.friendly_error(exc))
     finally:
         pool.shutdown(wait=False)
 
@@ -181,6 +233,9 @@ def _store_cover(track: Track) -> None:
     if preview:
         track.cover_source_path.write_bytes(raw)
         track.cover_path.write_bytes(preview)
+
+
+# ───────────────────────────── Export d'une piste ─────────────────────────────
 
 
 @dataclass
@@ -201,16 +256,24 @@ class Export:
     track: Track
     request: ExportRequest
     dir: Path
-    status: str = "encoding"   # encoding → done | error
+    status: str = "encoding"   # encoding → done | error | cancelled
     progress: float = 0.0
     file: Path | None = None
     error: str | None = None
+    token: CancelToken = field(default_factory=CancelToken, repr=False)
 
     def public(self) -> dict[str, Any]:
         state: dict[str, Any] = {"status": self.status, "progress": round(self.progress, 3), "error": self.error}
         if self.file and self.status == "done":
             state.update(filename=self.file.name, size=self.file.stat().st_size)
         return state
+
+
+def resolve_quality(fmt: str, requested: str, codec: str, fades: bool) -> str:
+    """Qualité réellement applicable à une piste : « original » seulement si le codec et l'absence de fondus le permettent."""
+    if formats.find_quality(fmt, requested, codec) and not (requested == formats.ORIGINAL and fades):
+        return requested
+    return formats.FORMATS[fmt].default
 
 
 def validate_export(track: Track, req: ExportRequest) -> ExportRequest:
@@ -234,10 +297,41 @@ def output_name(meta: Meta, ext: str) -> str:
     return f"{sanitize_filename(base)}.{ext}"
 
 
-def run_export(job: Job) -> None:
+def assign_names(metas: list[Meta], ext: str, numbered: bool) -> list[str]:
+    """Noms de fichiers d'un lot : « Artiste - Titre.ext », doublons suffixés « (2) », ou numérotés dans l'ordre."""
+    if numbered:
+        width = max(2, len(str(len(metas))))
+        return [f"{i:0{width}d} - {output_name(m, ext)}" for i, m in enumerate(metas, 1)]
+    names: list[str] = []
+    taken: set[str] = set()
+    for meta in metas:
+        name = output_name(meta, ext)
+        stem = name[: -len(ext) - 1]
+        n = 1
+        while name.lower() in taken:  # Windows et macOS ignorent la casse
+            n += 1
+            name = f"{stem} ({n}).{ext}"
+        taken.add(name.lower())
+        names.append(name)
+    return names
+
+
+def _encode(track: Track, req: ExportRequest, dst: Path, on_progress, token: CancelToken, rt: Runtime) -> None:
+    assert track.source is not None
+    token.wait_slot(rt.encode_slots)
+    try:
+        audio.export(track.source, dst, _spec(req), on_progress, token)
+    finally:
+        rt.encode_slots.release()
+    cover = None
+    if req.include_cover and track.cover_source_path.exists():
+        cover = tags.prepare_cover(track.cover_source_path.read_bytes(), square=req.square_cover)
+    tags.write_tags(dst, req.fmt, req.meta, cover)
+
+
+def run_export(job: Job, rt: Runtime) -> None:
     export: Export = job.payload
     req, track = export.request, export.track
-    assert track.source is not None
     try:
         export.dir.mkdir(parents=True, exist_ok=True)
         dst = export.dir / output_name(req.meta, formats.FORMATS[req.fmt].ext)
@@ -246,12 +340,11 @@ def run_export(job: Job) -> None:
             export.progress = value * 0.95
             job.publish(export.public())
 
-        audio.export(track.source, dst, _spec(req), _Throttle(on_progress))
-        cover = None
-        if req.include_cover and track.cover_source_path.exists():
-            cover = tags.prepare_cover(track.cover_source_path.read_bytes(), square=req.square_cover)
-        tags.write_tags(dst, req.fmt, req.meta, cover)
+        _encode(track, req, dst, _Throttle(on_progress), export.token, rt)
         export.file, export.status, export.progress = dst, "done", 1.0
+        job.publish(export.public(), final=True)
+    except Cancelled:
+        export.status = "cancelled"
         job.publish(export.public(), final=True)
     except (audio.AudioError, InvalidInput) as exc:
         export.status, export.error = "error", str(exc)
@@ -259,3 +352,98 @@ def run_export(job: Job) -> None:
     except Exception:
         export.status, export.error = "error", "L'export a échoué de façon inattendue."
         job.publish(export.public(), final=True)
+
+
+# ───────────────────────────── Export d'un lot ─────────────────────────────
+
+
+@dataclass
+class BatchItem:
+    track_id: str
+    track: Track
+    request: ExportRequest
+    name: str
+    status: str = "queued"   # queued → encoding → done | error | cancelled
+    progress: float = 0.0
+    error: str | None = None
+    file: Path | None = None
+
+    def public(self) -> dict[str, Any]:
+        state: dict[str, Any] = {
+            "trackId": self.track_id,
+            "status": self.status,
+            "progress": round(self.progress, 3),
+            "error": self.error,
+            "filename": self.name,
+        }
+        if self.file and self.status == "done":
+            state["size"] = self.file.stat().st_size
+        return state
+
+
+@dataclass
+class Batch:
+    items: list[BatchItem]
+    dir: Path
+    status: str = "running"  # running → done | cancelled
+    token: CancelToken = field(default_factory=CancelToken, repr=False)
+
+    def public(self) -> dict[str, Any]:
+        items = [i.public() for i in self.items]
+        finished = [i for i in self.items if i.status in ("done", "error", "cancelled")]
+        progress = sum(1.0 if i in finished else i.progress for i in self.items) / max(1, len(self.items))
+        return {
+            "status": self.status,
+            "progress": round(progress, 3),
+            "done": sum(1 for i in self.items if i.status == "done"),
+            "failed": sum(1 for i in self.items if i.status == "error"),
+            "total": len(self.items),
+            "items": items,
+        }
+
+
+def run_batch(job: Job, rt: Runtime) -> None:
+    batch: Batch = job.payload
+    batch.dir.mkdir(parents=True, exist_ok=True)
+    publish = _Throttle(lambda _v: job.publish(batch.public()))
+
+    def work(item: BatchItem) -> None:
+        if batch.token.cancelled:
+            item.status = "cancelled"
+            return
+        dst = batch.dir / item.name
+
+        def on_progress(value: float) -> None:
+            item.status, item.progress = "encoding", value * 0.95
+            publish(0.0)
+
+        try:
+            _encode(item.track, item.request, dst, on_progress, batch.token, rt)
+            item.file, item.status, item.progress = dst, "done", 1.0
+        except Cancelled:
+            item.status = "cancelled"
+        except (audio.AudioError, InvalidInput) as exc:
+            item.status, item.error = "error", str(exc)
+        except Exception:
+            item.status, item.error = "error", "La conversion a échoué de façon inattendue."
+        publish(1.0)
+
+    job.publish(batch.public())
+    with ThreadPoolExecutor(max_workers=max(1, rt.settings.encoders)) as pool:
+        list(pool.map(work, batch.items))
+    batch.status = "cancelled" if batch.token.cancelled else "done"
+    job.publish(batch.public(), final=True)
+
+
+def build_zip(batch: Batch) -> Path:
+    """Archive des fichiers réussis, sans recompression (l'audio l'est déjà)."""
+    done = [i for i in batch.items if i.status == "done" and i.file and i.file.exists()]
+    if not done:
+        raise InvalidInput("Aucun fichier à archiver.")
+    path = batch.dir / f"Musique ({len(done)} piste{'s' if len(done) > 1 else ''}).zip"
+    tmp = path.with_suffix(".zip.part")
+    with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as zf:
+        for item in done:
+            zf.write(item.file, arcname=item.name)
+    tmp.replace(path)
+    return path
