@@ -23,7 +23,7 @@ def test_default_data_dir_is_localappdata_on_windows(monkeypatch, tmp_path):
     monkeypatch.delenv("SONA_DATA_DIR", raising=False)
     monkeypatch.setattr(userdata.sys, "platform", "win32")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    assert userdata.default_data_dir() == tmp_path / "Musique"
+    assert userdata.default_data_dir() == tmp_path / "Sona"
 
 
 def test_data_dir_override(monkeypatch, tmp_path):

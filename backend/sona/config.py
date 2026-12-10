@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,10 +17,13 @@ def _env(name: str, default: str) -> str:
 
 
 def default_cache_dir() -> Path:
-    """Cache des pistes. Windows : %TEMP% (propre à l'utilisateur). macOS/Linux : ~/.cache, jamais /tmp partagé."""
+    """Cache des pistes. Windows : %TEMP% (propre à l'utilisateur). macOS : ~/Library/Caches. Linux : ~/.cache.
+    Jamais un /tmp partagé."""
     override = os.environ.get("SONA_CACHE_DIR")
     if override:
         return Path(override)
+    if _POSIX and sys.platform == "darwin":
+        return Path.home() / "Library" / "Caches" / "Sona"
     if _POSIX:
         return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "sona"
     return Path(tempfile.gettempdir()) / "sona-cache"

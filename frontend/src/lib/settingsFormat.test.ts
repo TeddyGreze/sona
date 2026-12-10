@@ -29,7 +29,7 @@ describe('buildReport', () => {
         versions: { app: '0.1.0', python: '3.14.2', ytdlp: '2026.12.06', ytdlpEjs: '0.9.0', ffmpeg: '8.0.1', jsRuntime: 'node v24' },
         checks: [{ name: 'ffmpeg', ok: true, version: '8.0.1', hint: '', warning: false }],
         cache: { bytes: 2_500_000, path: 'C:\\tmp' },
-        dataDir: 'C:\\Users\\x\\AppData\\Local\\Musique',
+        dataDir: 'C:\\Users\\x\\AppData\\Local\\Sona',
         errors: [{ time: 1_000_000, context: 'https://youtu.be/x', message: 'Vidéo privée.' }],
       },
       1_000_060,

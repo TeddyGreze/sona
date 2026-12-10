@@ -66,8 +66,9 @@ La commande vérifie ffmpeg, ffprobe, yt-dlp et Node.js, explique comment instal
 le navigateur sur http://127.0.0.1:8765. Options : `--no-browser`, variable `SONA_PORT` (8765 par défaut),
 `SONA_SPONSORBLOCK=0` pour ne jamais interroger SponsorBlock.
 
-Réglages, cookies éventuels et clé AcoustID restent hors du dépôt : `%LOCALAPPDATA%\Musique` sous Windows
-(nom d'origine du projet, conservé), `~/Library/Application Support/Sona` sous macOS, `~/.local/share/sona` sous Linux.
+Réglages, cookies éventuels et clé AcoustID restent hors du dépôt : `%LOCALAPPDATA%\Sona` sous Windows
+(l'ancien dossier `Musique` y est déplacé au premier lancement), `~/Library/Application Support/Sona` sous macOS,
+`~/.local/share/sona` sous Linux.
 
 ## Mettre à jour yt-dlp
 
@@ -118,7 +119,7 @@ L'outil est conçu pour un seul utilisateur, sur sa propre machine :
 - aucune connexion sortante vers une adresse locale ou privée (anti-SSRF), redirections comprises ;
 - sous-processus (ffmpeg, uv) lancés avec des listes d'arguments, jamais via un shell ;
 - noms de fichiers nettoyés (caractères interdits, noms réservés Windows, caractères invisibles) ;
-- cookies et clé AcoustID uniquement dans `%LOCALAPPDATA%\Musique` (700/600 sous macOS/Linux),
+- cookies et clé AcoustID uniquement dans le dossier de données de l'utilisateur (700/600 sous macOS/Linux),
   jamais renvoyés par l'API ; journal et rapport de diagnostic sans chemins personnels ni jetons d'URL ;
 - téléchargements plafonnés à 2 Go, images à 15 Mo et 40 Mpx.
 

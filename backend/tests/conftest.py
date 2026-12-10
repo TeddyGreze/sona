@@ -7,7 +7,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def isolated_user_data(tmp_path_factory, monkeypatch):
-    """Aucun test ne lit ni n'écrit le vrai dossier %LOCALAPPDATA%\\Musique."""
+    """Aucun test ne lit ni n'écrit le vrai dossier %LOCALAPPDATA%\\Sona."""
     monkeypatch.setenv("SONA_DATA_DIR", str(tmp_path_factory.mktemp("userdata")))
 
 

@@ -38,12 +38,6 @@ def test_cache_dirs_are_private_on_posix(monkeypatch, tmp_path):
     assert ("c", "0o700") in calls and ("abc", "0o700") in calls
 
 
-def test_existing_windows_data_dir_is_kept(monkeypatch, tmp_path):
-    """Le renommage en Sona ne doit pas faire perdre réglages et cookies déjà enregistrés."""
-    monkeypatch.delenv("SONA_DATA_DIR", raising=False)
-    monkeypatch.setattr(userdata.sys, "platform", "win32")
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    assert userdata.default_data_dir() == tmp_path / "Musique"
 
 
 def test_posix_data_dir_is_named_sona(monkeypatch, tmp_path):

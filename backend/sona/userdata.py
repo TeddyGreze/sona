@@ -1,4 +1,4 @@
-"""Données de l'utilisateur hors du dépôt : `%LOCALAPPDATA%\\Musique` (config.json, cookies.txt).
+"""Données de l'utilisateur hors du dépôt : `%LOCALAPPDATA%\\Sona` (config.json, cookies.txt).
 
 Le contenu des cookies ne quitte jamais ce module : l'API n'en expose qu'un résumé
 (nombre, domaines, expiration), et yt-dlp en reçoit une copie en mémoire.
@@ -34,13 +34,33 @@ def _private(path: Path, mode: int) -> None:
         os.chmod(path, mode)
 
 
+def _local_appdata() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+
+
+def prepare_data_dir() -> Path:
+    """Dossier de données à utiliser. Au premier lancement sous Windows, l'ancien `%LOCALAPPDATA%\\Musique`
+    (nom d'avant Sona) est renommé en `Sona` : un déplacement, pour ne pas laisser de seconde copie des cookies.
+    Si le renommage échoue (fichier ouvert ailleurs…), l'ancien dossier reste utilisé tel quel."""
+    root = default_data_dir()
+    if os.environ.get("SONA_DATA_DIR") or sys.platform != "win32":
+        return root
+    old = _local_appdata() / "Musique"
+    if root.exists() or not old.is_dir():
+        return root
+    try:
+        old.rename(root)
+    except OSError:
+        return old
+    return root
+
+
 def default_data_dir() -> Path:
     override = os.environ.get("SONA_DATA_DIR")
     if override:
         return Path(override)
     if sys.platform == "win32":
-        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return Path(base) / "Musique"  # nom d'avant Sona, gardé pour ne pas perdre la configuration existante
+        return _local_appdata() / "Sona"
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "Sona"
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "sona"
@@ -68,7 +88,7 @@ def _write_atomic(path: Path, text: str) -> None:
 
 class UserData:
     def __init__(self, root: Path | None = None) -> None:
-        self.root = root or default_data_dir()
+        self.root = root or prepare_data_dir()
         self._lock = threading.Lock()
 
     @property
