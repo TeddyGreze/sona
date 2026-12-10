@@ -483,6 +483,7 @@ def run_export(job: Job, rt: Runtime) -> None:
         job.publish(export.public(), final=True)
     except (audio.AudioError, InvalidInput) as exc:
         export.status, export.error = "error", str(exc)
+        recent_errors.record(export.request.meta.title or "export", f"{exc} {getattr(exc, 'detail', '')}".strip())
         job.publish(export.public(), final=True)
     except Exception:
         export.status, export.error = "error", "L'export a échoué de façon inattendue."
@@ -563,7 +564,7 @@ def run_batch(job: Job, rt: Runtime) -> None:
             item.status = "cancelled"
         except (audio.AudioError, InvalidInput) as exc:
             item.status, item.error = "error", str(exc)
-            recent_errors.record(item.name, str(exc))
+            recent_errors.record(item.name, f"{exc} {getattr(exc, 'detail', '')}".strip())
         except Exception as exc:
             item.status, item.error = "error", "La conversion a échoué de façon inattendue."
             recent_errors.record(item.name, f"{type(exc).__name__}: {exc}")

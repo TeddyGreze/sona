@@ -24,7 +24,11 @@ PEAKS_MAX_SAMPLES = 8_000_000  # ~16 Mo de PCM, quelle que soit la durée
 
 
 class AudioError(RuntimeError):
-    pass
+    """Erreur affichable telle quelle ; `detail` garde la sortie technique (déjà expurgée) pour le diagnostic."""
+
+    def __init__(self, message: str, detail: str = "") -> None:
+        super().__init__(message)
+        self.detail = detail
 
 
 @dataclass(frozen=True)
@@ -342,6 +346,8 @@ def export(
             raise Cancelled()
     if code != 0:
         dst.unlink(missing_ok=True)
-        raise AudioError(f"La conversion a échoué. {stderr.strip()[-300:]}")
+        from .events import redact
+
+        raise AudioError("La conversion a échoué.", detail=redact(stderr.strip()[-300:]))
     if on_progress:
         on_progress(1.0)

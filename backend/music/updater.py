@@ -19,6 +19,7 @@ from typing import Any
 import httpx
 
 from . import netguard
+from .events import redact
 
 PYPI_URL = "https://pypi.org/pypi/yt-dlp/json"
 PACKAGES = ("yt-dlp", "yt-dlp-ejs")
@@ -140,7 +141,7 @@ class Updater:
                     detail = (res.stderr or res.stdout or "").strip().splitlines()[-1:] or [""]
                     self.state = {
                         "state": "failed",
-                        "message": f"Échec à l'étape « {label} » : version précédente restaurée. {detail[0][:200]}".strip(),
+                        "message": f"Échec à l'étape « {label} » : version précédente restaurée. {redact(detail[0][:200])}".strip(),
                         "newVersion": None,
                         "restartRequired": False,
                     }
