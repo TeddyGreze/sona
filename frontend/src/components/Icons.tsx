@@ -1,0 +1,102 @@
+import type { SVGProps } from 'react'
+
+type P = SVGProps<SVGSVGElement>
+const base = (p: P): P => ({
+  width: 18,
+  height: 18,
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 2,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+  'aria-hidden': true,
+  ...p,
+})
+
+export const PlayIcon = (p: P) => (
+  <svg {...base(p)} stroke="none" fill="currentColor">
+    <path d="M7 4.8v14.4a1 1 0 0 0 1.5.86l12-7.2a1 1 0 0 0 0-1.72l-12-7.2A1 1 0 0 0 7 4.8Z" />
+  </svg>
+)
+export const PauseIcon = (p: P) => (
+  <svg {...base(p)} stroke="none" fill="currentColor">
+    <rect x="6" y="4.5" width="4" height="15" rx="1.2" />
+    <rect x="14" y="4.5" width="4" height="15" rx="1.2" />
+  </svg>
+)
+export const LoopIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M17 2.5 20.5 6 17 9.5" />
+    <path d="M3.5 11.5V10a4 4 0 0 1 4-4h13" />
+    <path d="M7 21.5 3.5 18 7 14.5" />
+    <path d="M20.5 12.5V14a4 4 0 0 1-4 4h-13" />
+  </svg>
+)
+export const LinkIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M10 13.5a4.5 4.5 0 0 0 6.4.4l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.3 1.3" />
+    <path d="M14 10.5a4.5 4.5 0 0 0-6.4-.4l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.3-1.3" />
+  </svg>
+)
+export const HeadphonesIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 15v-3a8 8 0 0 1 16 0v3" />
+    <rect x="3" y="14" width="4.5" height="7" rx="1.5" />
+    <rect x="16.5" y="14" width="4.5" height="7" rx="1.5" />
+  </svg>
+)
+export const PinIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 3v14" />
+    <path d="m7.5 12.5 4.5 4.5 4.5-4.5" />
+    <path d="M5 21h14" />
+  </svg>
+)
+export const DownloadIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 4v11" />
+    <path d="m7 10.5 5 5 5-5" />
+    <path d="M5 20h14" />
+  </svg>
+)
+export const CheckIcon = (p: P) => (
+  <svg {...base(p)} strokeWidth={2.4}>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </svg>
+)
+export const AlertIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 3.5 2.5 20h19L12 3.5Z" />
+    <path d="M12 10v4.5" />
+    <path d="M12 17.5h.01" />
+  </svg>
+)
+export const ExternalIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M14 4h6v6" />
+    <path d="M20 4 11 13" />
+    <path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10" />
+  </svg>
+)
+export const SparkleIcon = (p: P) => (
+  <svg {...base(p)} stroke="none" fill="currentColor">
+    <path d="M12 2.5c.5 4.6 2.9 7 7.5 7.5-4.6.5-7 2.9-7.5 7.5-.5-4.6-2.9-7-7.5-7.5 4.6-.5 7-2.9 7.5-7.5Z" />
+    <path d="M19 15.5c.2 1.8 1.2 2.8 3 3-1.8.2-2.8 1.2-3 3-.2-1.8-1.2-2.8-3-3 1.8-.2 2.8-1.2 3-3Z" />
+  </svg>
+)
+export const ListIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M9 6h11M9 12h11M9 18h11" />
+    <path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" strokeWidth={3} />
+  </svg>
+)
+export const WaveGlyph = (p: P) => (
+  <svg {...base(p)} viewBox="0 0 64 64" stroke="none" fill="currentColor">
+    <rect x="9" y="26" width="6" height="12" rx="3" />
+    <rect x="19" y="17" width="6" height="30" rx="3" />
+    <rect x="29" y="9" width="6" height="46" rx="3" />
+    <rect x="39" y="20" width="6" height="24" rx="3" />
+    <rect x="49" y="27" width="6" height="10" rx="3" />
+  </svg>
+)
