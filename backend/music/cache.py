@@ -7,6 +7,8 @@ import shutil
 import time
 from pathlib import Path
 
+_POSIX = os.name != "nt"
+
 
 class Cache:
     def __init__(self, root: Path, ttl_s: int, max_bytes: int) -> None:
@@ -17,6 +19,9 @@ class Cache:
     def new_dir(self, name: str) -> Path:
         path = self.root / name
         path.mkdir(parents=True, exist_ok=True)
+        if _POSIX:  # Windows : le dossier temporaire est déjà propre à l'utilisateur
+            os.chmod(self.root, 0o700)
+            os.chmod(path, 0o700)
         return path
 
     def touch(self, name: str) -> None:

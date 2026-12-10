@@ -8,17 +8,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
+_POSIX = os.name != "nt"
+
+
 def _env(name: str, default: str) -> str:
     return os.environ.get(f"MUSIC_{name}", default)
+
+
+def default_cache_dir() -> Path:
+    """Cache des pistes. Windows : %TEMP% (propre à l'utilisateur). macOS/Linux : ~/.cache, jamais /tmp partagé."""
+    override = os.environ.get("MUSIC_CACHE_DIR")
+    if override:
+        return Path(override)
+    if _POSIX:
+        return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "musique"
+    return Path(tempfile.gettempdir()) / "music-cache"
 
 
 @dataclass(frozen=True)
 class Settings:
     host: str = "127.0.0.1"
     port: int = field(default_factory=lambda: int(_env("PORT", "8765")))
-    cache_dir: Path = field(
-        default_factory=lambda: Path(_env("CACHE_DIR", str(Path(tempfile.gettempdir()) / "music-cache")))
-    )
+    cache_dir: Path = field(default_factory=lambda: default_cache_dir())
     ttl_s: int = 2 * 3600
     max_cache_bytes: int = 2 * 1024**3
     purge_interval_s: int = 600

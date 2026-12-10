@@ -25,6 +25,13 @@ from .validation import InvalidInput
 MAX_COOKIES_BYTES = 1024 * 1024
 COOKIE_MODES = ("none", "firefox", "file")
 COOKIE_USAGES = ("needed", "always")
+_POSIX = os.name != "nt"
+
+
+def _private(path: Path, mode: int) -> None:
+    """macOS/Linux : réservé au propriétaire. Windows : %LOCALAPPDATA% l'est déjà (ACL du profil)."""
+    if _POSIX:
+        os.chmod(path, mode)
 
 
 def default_data_dir() -> Path:
@@ -51,10 +58,12 @@ class ServerConfig:
 
 def _write_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    _private(path.parent, 0o700)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     os.replace(tmp, path)
+    _private(path, 0o600)
 
 
 class UserData:
