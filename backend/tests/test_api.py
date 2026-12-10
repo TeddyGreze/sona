@@ -30,14 +30,14 @@ def jpeg(w=1280, h=720) -> bytes:
 
 @pytest.fixture
 def client(tmp_path, monkeypatch, opus_source):
-    def fake_download(info, dest, on_progress=None, token=None):
+    def fake_download(info, dest, on_progress=None, token=None, cookies=None):
         on_progress and on_progress(0.5)
         dst = dest / "source.webm"
         shutil.copy(opus_source, dst)
         return dst
 
     monkeypatch.setattr(extract, "quick_preview", lambda url: {"title": "prévisualisation", "uploader": "x", "thumbnail": None})
-    monkeypatch.setattr(extract, "analyze", lambda url, as_playlist=False: extract.AnalyzeResult("track", dict(INFO)))
+    monkeypatch.setattr(extract, "analyze", lambda url, as_playlist=False, cookies=None: extract.AnalyzeResult("track", dict(INFO)))
     monkeypatch.setattr(extract, "download", fake_download)
     monkeypatch.setattr(extract, "fetch_cover", lambda info: jpeg())
     monkeypatch.setattr(smart, "fetch_sponsorblock", lambda vid: [(0.0, 2.0)])
@@ -149,7 +149,7 @@ def test_foreign_host_header_refused(client):
 
 
 def test_health_lists_checks(client):
-    body = client.get("/api/health").json()
+    body = client.get("/api/system").json()
     assert {c["name"] for c in body["checks"]} >= {"ffmpeg", "yt-dlp"}
 
 
@@ -158,7 +158,7 @@ def test_youtube_forced_wait_is_exposed(client, monkeypatch):
 
     wait_until = int(time.time()) + 30
     monkeypatch.setattr(
-        extract, "analyze", lambda url, as_playlist=False: extract.AnalyzeResult("track", dict(INFO, available_at=wait_until))
+        extract, "analyze", lambda url, as_playlist=False, cookies=None: extract.AnalyzeResult("track", dict(INFO, available_at=wait_until))
     )
     _, states = ready_track(client)
     downloading = [s for s in states if s["status"] == "downloading"]
@@ -245,7 +245,7 @@ def test_delete_track_cancels_and_forgets(client):
 def test_create_track_as_playlist_flag(client, monkeypatch):
     seen = {}
 
-    def fake(url, as_playlist=False):
+    def fake(url, as_playlist=False, cookies=None):
         seen["as_playlist"] = as_playlist
         return extract.AnalyzeResult("playlist", {"title": "P"}, [{"id": "a", "title": "A", "url": "https://x.com/a"}], is_mix=True)
 

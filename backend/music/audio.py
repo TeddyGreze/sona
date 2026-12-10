@@ -51,7 +51,9 @@ def _run(args: list[str], timeout: float = 120, token: CancelToken | None = None
     if token:
         token.check()
     try:
-        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_NO_WINDOW)
+        proc = subprocess.Popen(
+            args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_NO_WINDOW
+        )
     except FileNotFoundError as exc:
         raise AudioError(f"{args[0]} est introuvable : installez ffmpeg.") from exc
     if token:
@@ -235,7 +237,7 @@ def export(
     args = build_export_args(src, dst, spec, source.codec)
     length = spec.end - spec.start
     proc = subprocess.Popen(
-        args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_NO_WINDOW
+        args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_NO_WINDOW
     )
     if token:
         token.register(proc)

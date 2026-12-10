@@ -29,7 +29,7 @@ class Check:
 def _version_of(path: str, flag: str = "-version") -> str:
     try:
         out = subprocess.run(
-            [path, flag], capture_output=True, text=True, timeout=10, check=False
+            [path, flag], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, check=False
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -85,6 +85,29 @@ def check_js_runtime() -> Check:
             hint="YouTube exige un runtime JavaScript. " + _INSTALL_HINTS["node"],
         )
     return Check("runtime JS", True, version=f"{name} {_version_of(shutil.which(name) or name, '--version')}")
+
+
+def versions() -> dict[str, str]:
+    """Versions affichées dans le diagnostic."""
+    import platform
+    from importlib.metadata import PackageNotFoundError, version
+
+    def pkg(name: str) -> str:
+        try:
+            return version(name)
+        except PackageNotFoundError:
+            return ""
+
+    ffmpeg = shutil.which("ffmpeg")
+    runtime = js_runtime()
+    return {
+        "app": pkg("music"),
+        "python": platform.python_version(),
+        "ytdlp": pkg("yt-dlp"),
+        "ytdlpEjs": pkg("yt-dlp-ejs"),
+        "ffmpeg": _version_of(ffmpeg) if ffmpeg else "",
+        "jsRuntime": f"{runtime} {_version_of(shutil.which(runtime) or runtime, '--version')}" if runtime else "",
+    }
 
 
 def run() -> list[Check]:

@@ -175,6 +175,11 @@ export function useQueue() {
     [submit],
   )
 
+  /** Après un redémarrage du serveur : relance chaque élément (les retouches locales sont conservées). */
+  const retryAll = useCallback(() => {
+    for (const item of itemsRef.current) retry(item.uid)
+  }, [retry])
+
   /** Remplace un élément « playlist » par les pistes choisies, à la même position. */
   const expandPlaylist = useCallback(
     (uid: string, urls: string[]): AddResult => {
@@ -194,6 +199,7 @@ export function useQueue() {
     clear,
     retry,
     expandPlaylist,
+    retryAll,
     move: useCallback((uid: string, to: number) => dispatch({ type: 'move', uid, to }), []),
     setOrder: useCallback((uids: string[]) => dispatch({ type: 'order', uids }), []),
     select: useCallback((uid: string | null) => dispatch({ type: 'select', uid }), []),

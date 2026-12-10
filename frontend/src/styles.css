@@ -2021,6 +2021,300 @@ input:focus-visible + .check-box {
   gap: 6px;
 }
 
+/* ───────────────────────── Réglages ───────────────────────── */
+.settings-trigger {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 10;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+  transition:
+    color 0.2s ease,
+    background 0.2s ease,
+    transform 0.4s var(--ease);
+}
+
+.settings-trigger:hover {
+  color: var(--text);
+  background: var(--fill);
+  transform: rotate(30deg);
+}
+
+.settings {
+  width: min(620px, calc(100% - 24px));
+  max-height: min(720px, calc(100dvh - 48px));
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: var(--material-strong);
+  backdrop-filter: blur(50px) saturate(1.8);
+  -webkit-backdrop-filter: blur(50px) saturate(1.8);
+  color: var(--text);
+  box-shadow: var(--shadow-sheet);
+}
+
+.settings[open] {
+  animation: sheet-in 0.35s var(--ease);
+}
+
+.settings::backdrop {
+  background: rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(2px);
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+
+.settings-header {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 34px;
+  align-items: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 14px 14px 12px;
+  border-bottom: 0.5px solid var(--hairline);
+}
+
+.settings-tabs {
+  width: 100%;
+  max-width: 360px;
+}
+
+.settings-tabs button {
+  min-width: 0;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.settings-content {
+  overflow-y: auto;
+  padding: 8px 28px 28px;
+}
+
+.settings-section h3 {
+  margin: 20px 0 6px;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.settings-section > .segmented,
+.settings-section > .field,
+.settings-section > .cookie-card,
+.settings-section > .cookie-empty,
+.settings-section > .settings-row,
+.settings-section > .update-card,
+.settings-section > .restart-card {
+  margin-top: 12px;
+}
+
+.settings-note,
+.settings-footnote {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+  max-width: 64ch;
+}
+
+.settings-footnote {
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.cookie-card,
+.update-card,
+.restart-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 12px 16px;
+  border-radius: 14px;
+  background: var(--fill);
+}
+
+.cookie-card.is-expired {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.cookie-text,
+.update-text,
+.restart-card > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.cookie-text strong,
+.update-text strong,
+.restart-card strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.restart-card {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.cookie-empty {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.settings-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+.settings-status.is-ok {
+  color: var(--success);
+}
+
+.settings-status.is-error {
+  color: var(--danger);
+}
+
+.checks,
+.errors {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checks li {
+  display: grid;
+  grid-template-columns: 20px 110px 1fr;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 0;
+  font-size: 14px;
+  border-bottom: 0.5px solid var(--hairline);
+}
+
+.check-mark {
+  display: grid;
+  place-items: center;
+}
+
+.checks .is-ok .check-mark {
+  color: var(--success);
+}
+
+.checks .is-warning .check-mark {
+  color: #c27c00;
+}
+
+.checks .is-error .check-mark {
+  color: var(--danger);
+}
+
+.check-version {
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.check-hint {
+  grid-column: 2 / -1;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.errors li {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  gap: 8px;
+  padding: 8px 0;
+  font-size: 13px;
+  border-bottom: 0.5px solid var(--hairline);
+}
+
+.error-when {
+  color: var(--text-3);
+}
+
+.error-what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.error-what strong {
+  font-weight: 500;
+}
+
+.error-what span {
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+@media (max-width: 640px) {
+  .settings-content {
+    padding: 4px 18px 22px;
+  }
+
+  .settings-row,
+  .cookie-card,
+  .restart-card {
+    flex-wrap: wrap;
+  }
+
+  .settings-trigger {
+    top: 12px;
+    right: 10px;
+  }
+
+  .settings-tabs button {
+    font-size: 13px;
+    padding: 0 4px;
+  }
+}
+
 /* ───────────────────────── Error ───────────────────────── */
 .error-card {
   display: flex;
@@ -2059,7 +2353,7 @@ input:focus-visible + .check-box {
 @media (max-width: 640px) {
   .app {
     width: calc(100% - 20px);
-    padding-top: 10px;
+    padding-top: 54px;
   }
 
   .sheet {

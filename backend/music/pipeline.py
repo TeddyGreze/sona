@@ -20,8 +20,10 @@ from typing import Any
 from . import audio, extract, formats, smart, tags
 from .cancel import CancelToken, Cancelled
 from .config import Settings
+from .events import recent_errors
 from .jobs import Job
 from .titles import Meta, suggest_meta
+from .userdata import UserData
 from .validation import InvalidInput, sanitize_filename, validate_range
 
 PROGRESS_MIN_INTERVAL_S = 0.1
@@ -32,14 +34,43 @@ class Runtime:
     settings: Settings
     download_slots: threading.BoundedSemaphore
     encode_slots: threading.BoundedSemaphore
+    userdata: UserData
 
     @classmethod
-    def create(cls, settings: Settings) -> Runtime:
+    def create(cls, settings: Settings, userdata: UserData | None = None) -> Runtime:
         return cls(
             settings,
             threading.BoundedSemaphore(max(1, settings.workers)),
             threading.BoundedSemaphore(max(1, settings.encoders)),
+            userdata or UserData(),
         )
+
+
+NO_COOKIES_HINT = " Ajoutez des cookies dans les réglages (roue dentée en haut à droite) pour y accéder."
+
+
+class _Access:
+    """Règle des cookies pour une piste : jamais, d'emblée (« toujours ») ou en second essai (« si nécessaire »)."""
+
+    def __init__(self, rt: Runtime) -> None:
+        self.rt = rt
+        self.usage = rt.userdata.config().cookies_usage
+        self.using = self.usage == "always" and self.options() is not None
+
+    def options(self) -> dict[str, Any] | None:
+        return extract.cookie_options(self.rt.userdata)
+
+    def call(self, fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs, cookies=self.options() if self.using else None)
+        except extract.SourceError as exc:
+            if not exc.auth or self.using:
+                raise
+            opts = self.options()
+            if opts is None:
+                raise extract.SourceError(str(exc) + NO_COOKIES_HINT, auth=True) from exc
+            self.using = True
+            return fn(*args, **kwargs, cookies=opts)
 
 
 @dataclass
@@ -158,7 +189,8 @@ def prepare_track(job: Job, rt: Runtime) -> None:
         try:
             track.status = "resolving"
             publish()
-            result = extract.analyze(track.url, as_playlist=track.as_playlist)
+            access = _Access(rt)
+            result = access.call(extract.analyze, track.url, as_playlist=track.as_playlist)
             token.check()
             track.info = result.info
             if result.kind == "playlist":
@@ -180,7 +212,7 @@ def prepare_track(job: Job, rt: Runtime) -> None:
                 track.progress = value
                 publish()
 
-            source = extract.download(result.info, track.dir, _Throttle(on_progress), token=token)
+            source = access.call(extract.download, result.info, track.dir, _Throttle(on_progress), token=token)
         finally:
             rt.download_slots.release()
 
@@ -222,6 +254,7 @@ def prepare_track(job: Job, rt: Runtime) -> None:
 
 def _fail(job: Job, track: Track, message: str) -> None:
     track.status, track.error = "error", message
+    recent_errors.record(track.url, message)
     job.publish(track.public(), final=True)
 
 
@@ -424,8 +457,10 @@ def run_batch(job: Job, rt: Runtime) -> None:
             item.status = "cancelled"
         except (audio.AudioError, InvalidInput) as exc:
             item.status, item.error = "error", str(exc)
-        except Exception:
+            recent_errors.record(item.name, str(exc))
+        except Exception as exc:
             item.status, item.error = "error", "La conversion a échoué de façon inattendue."
+            recent_errors.record(item.name, f"{type(exc).__name__}: {exc}")
         publish(1.0)
 
     job.publish(batch.public())

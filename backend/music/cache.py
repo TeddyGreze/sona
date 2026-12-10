@@ -28,6 +28,25 @@ class Cache:
     def _size(path: Path) -> int:
         return sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
 
+    def size(self) -> int:
+        if not self.root.is_dir():
+            return 0
+        return sum(self._size(p) for p in self.root.iterdir() if p.is_dir())
+
+    def clear(self, protected: set[str] | frozenset[str] = frozenset()) -> tuple[set[str], int]:
+        """Supprime tout sauf les dossiers des tâches en cours. Renvoie (dossiers supprimés, octets libérés)."""
+        if not self.root.is_dir():
+            return set(), 0
+        removed, freed = set(), 0
+        for path in self.root.iterdir():
+            if path.is_dir() and path.name not in protected:
+                size = self._size(path)
+                shutil.rmtree(path, ignore_errors=True)
+                if not path.exists():
+                    removed.add(path.name)
+                    freed += size
+        return removed, freed
+
     def purge(self, protected: set[str] | frozenset[str] = frozenset(), now: float | None = None) -> set[str]:
         """Supprime les dossiers expirés, puis les plus anciens tant que le plafond est dépassé."""
         if not self.root.is_dir():

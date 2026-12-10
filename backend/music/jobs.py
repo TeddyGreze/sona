@@ -57,6 +57,13 @@ class JobStore:
     def active_ids(self) -> set[str]:
         return {j.id for j in list(self._jobs.values()) if not j.finished}
 
+    def cancel_all(self) -> None:
+        """Annule toutes les tâches (et tue leurs sous-processus) avant un arrêt du serveur."""
+        for job in list(self._jobs.values()):
+            token = getattr(job.payload, "token", None)
+            if token is not None:
+                token.cancel()
+
     def forget(self, job_ids: set[str]) -> None:
         with self._lock:
             for job_id in job_ids:

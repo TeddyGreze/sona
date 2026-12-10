@@ -1,18 +1,42 @@
-"""Point d'entrée : `uv run music`."""
+"""Point d'entrée : `uv run music`.
+
+Le processus lancé est un petit superviseur : il vérifie les dépendances, choisit le port, puis fait
+tourner le serveur dans un processus enfant. Quand l'interface demande un redémarrage (après une mise
+à jour de yt-dlp), l'enfant annule ses tâches (ffmpeg compris), se termine avec RESTART_CODE, et le
+superviseur attend que le port soit libéré avant de relancer un enfant neuf, qui charge la nouvelle
+version. Si le superviseur disparaît, l'enfant le voit (il surveille son PID) et s'arrête : pas d'orphelin.
+
+L'enfant ne lit jamais stdin : sous Windows, une lecture en attente sur un tube hérité bloque le
+démarrage de tout sous-processus Python qui en hérite (auto-test de mise à jour).
+"""
 
 from __future__ import annotations
 
+import os
 import socket
+import subprocess
 import sys
 import threading
+import time
 import webbrowser
+from collections.abc import Callable
 from dataclasses import replace
+from typing import Protocol
 
-import uvicorn
+RESTART_CODE = 75
+CHILD_ENV = "MUSIC_CHILD"
+SUPERVISOR_ENV = "MUSIC_SUPERVISOR_PID"
 
-from . import doctor
-from .api import STATIC_DIR, create_app
-from .config import settings
+
+class Child(Protocol):
+    def wait(self, timeout: float | None = None) -> int: ...
+    def kill(self) -> None: ...
+
+
+def _utf8_console() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
 
 def _free_port(host: str, preferred: int, attempts: int = 10) -> int:
@@ -23,10 +47,72 @@ def _free_port(host: str, preferred: int, attempts: int = 10) -> int:
     raise SystemExit(f"Aucun port libre entre {preferred} et {preferred + attempts - 1}.")
 
 
-def main() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+def wait_port_free(host: str, port: int, timeout: float = 15.0) -> bool:
+    """Attend que plus personne n'écoute sur le port (l'ancien serveur l'a bien libéré)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.2)
+            if s.connect_ex((host, port)) != 0:
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+
+
+def wait_for_exit(pid: int) -> None:
+    """Bloque jusqu'à la fin du processus `pid` (sans jamais le perturber)."""
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        synchronize, infinite = 0x00100000, 0xFFFFFFFF
+        handle = kernel32.OpenProcess(synchronize, False, pid)
+        if not handle:
+            return  # déjà terminé
+        try:
+            kernel32.WaitForSingleObject(handle, infinite)
+        finally:
+            kernel32.CloseHandle(handle)
+        return
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            pass
+        time.sleep(0.5)
+
+
+def _stop(child: Child) -> None:
+    try:
+        child.wait(timeout=6)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait(timeout=5)
+
+
+def supervise(spawn: Callable[[bool], Child], wait_free: Callable[[], bool], echo: Callable[..., None] = print) -> int:
+    first = True
+    while True:
+        child = spawn(first)
+        try:
+            code = child.wait()
+        except KeyboardInterrupt:
+            _stop(child)
+            return 0
+        if code != RESTART_CODE:
+            return code
+        echo("\n  Redémarrage du serveur…")
+        if not wait_free():
+            echo("  ! Le port est encore occupé, nouvel essai.")
+        first = False
+
+
+def _print_checks() -> None:
+    from . import doctor
+    from .api import STATIC_DIR
 
     print("\n  Vérification des dépendances\n")
     checks = doctor.run()
@@ -35,20 +121,79 @@ def main() -> None:
         print(f"   {mark} {c.name:<11} {c.version}")
         if c.warning or not c.ok:
             print(f"      → {c.hint}")
-    failures = doctor.blocking_failures(checks)
-    if failures:
+    if doctor.blocking_failures(checks):
         print("\n  Impossible de démarrer : installez les dépendances ci-dessus puis relancez.\n")
         raise SystemExit(1)
     if not STATIC_DIR.is_dir():
         print("\n  ! Interface non compilée : lancez  npm --prefix frontend run build\n")
 
+
+def main() -> None:
+    _utf8_console()
+    if os.environ.get(CHILD_ENV) == "1":
+        serve()
+        return
+
+    from .config import settings
+
+    _print_checks()
     port = _free_port(settings.host, settings.port)
-    app_settings = replace(settings, port=port)
-    url = f"http://{app_settings.host}:{port}"
+    url = f"http://{settings.host}:{port}"
     print(f"\n  Prêt sur {url}  (Ctrl+C pour quitter)\n")
-    if "--no-browser" not in sys.argv:
+    open_browser = "--no-browser" not in sys.argv
+
+    def spawn(first: bool) -> subprocess.Popen:
+        env = {
+            **os.environ,
+            CHILD_ENV: "1",
+            "MUSIC_PORT": str(port),
+            "MUSIC_OPEN_BROWSER": "1" if first and open_browser else "0",
+            SUPERVISOR_ENV: str(os.getpid()),
+        }
+        return subprocess.Popen([sys.executable, "-m", "music.main"], env=env, stdin=subprocess.DEVNULL)
+
+    sys.exit(supervise(spawn, lambda: wait_port_free(settings.host, port)))
+
+
+def serve() -> None:
+    """Processus enfant : le serveur web lui-même."""
+    import uvicorn
+
+    from .api import create_app
+    from .config import settings
+
+    app_settings = replace(settings, port=int(os.environ.get("MUSIC_PORT", settings.port)))
+    restart_requested = threading.Event()
+    server: uvicorn.Server | None = None
+
+    def request_restart() -> None:
+        restart_requested.set()
+        if server:
+            server.should_exit = True
+
+    app = create_app(app_settings, restart=request_restart)
+    config = uvicorn.Config(
+        app, host=app_settings.host, port=app_settings.port, log_level="warning", timeout_graceful_shutdown=2
+    )
+    server = uvicorn.Server(config)
+
+    def watch_supervisor(pid: int) -> None:
+        wait_for_exit(pid)
+        app.state.jobs.cancel_all()  # tue les ffmpeg en cours
+        if server:
+            server.should_exit = True
+        time.sleep(8)
+        os._exit(0)  # filet de sécurité si l'arrêt propre traîne
+
+    supervisor = os.environ.get(SUPERVISOR_ENV)
+    if supervisor and supervisor.isdigit():
+        threading.Thread(target=watch_supervisor, args=(int(supervisor),), daemon=True).start()
+    if os.environ.get("MUSIC_OPEN_BROWSER") == "1":
+        url = f"http://{app_settings.host}:{app_settings.port}"
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    uvicorn.run(create_app(app_settings), host=app_settings.host, port=port, log_level="warning")
+
+    server.run()
+    sys.exit(RESTART_CODE if restart_requested.is_set() else 0)
 
 
 if __name__ == "__main__":

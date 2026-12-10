@@ -2,9 +2,10 @@ import { AnimatePresence, LayoutGroup, motion, MotionConfig } from 'motion/react
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { SearchResult } from './api'
 import { Backdrop } from './components/Backdrop'
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, WaveGlyph } from './components/Icons'
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, GearIcon, WaveGlyph } from './components/Icons'
 import { QueueView } from './components/QueueView'
 import { SearchResults } from './components/SearchResults'
+import { SettingsDialog } from './components/SettingsDialog'
 import { TrackPane } from './components/TrackPane'
 import { UrlBar } from './components/UrlBar'
 import { useBatch } from './hooks/useBatch'
@@ -25,6 +26,7 @@ export default function App() {
   const [backdrop, setBackdrop] = useState<string | null>(null)
   const [barReset, setBarReset] = useState(0)
   const search = useSearch()
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   const count = queue.items.length
   const home = count === 0
@@ -111,6 +113,18 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user" transition={{ duration: 0.45, ease: EASE }}>
       <Backdrop src={focused ? backdrop : null} />
+      <button type="button" className="settings-trigger" onClick={() => setSettingsOpen(true)} aria-label="Réglages" title="Réglages">
+        <GearIcon width={18} height={18} />
+      </button>
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        queueBusy={count > 0}
+        onRestarted={() => {
+          batch.reset()
+          queue.retryAll()
+        }}
+      />
       <main className={`app${home ? ' is-home' : ''}`}>
         <h1 className="sr-only">Musique : récupérer et découper l’audio de vos liens</h1>
         <LayoutGroup>

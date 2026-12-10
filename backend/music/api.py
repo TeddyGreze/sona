@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
+import time
 import json
 import re
 import shutil
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Literal
 
@@ -19,7 +21,7 @@ from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import doctor, extract
+from . import doctor, extract, updater
 from .cache import Cache
 from .config import Settings
 from .jobs import JobStore
@@ -38,8 +40,10 @@ from .pipeline import (
     run_export,
     validate_export,
 )
+from .events import recent_errors
 from .search import SearchService
 from .titles import Meta
+from .userdata import UserData
 from .validation import InvalidInput, normalize_url
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -93,13 +97,72 @@ class BatchBody(BaseModel):
     numbered: bool = False
 
 
+class CookieSettingsBody(BaseModel):
+    mode: Literal["none", "firefox", "file"] | None = None
+    usage: Literal["needed", "always"] | None = None
+
+
+class SettingsBody(BaseModel):
+    cookies: CookieSettingsBody | None = None
+
+
+class CookieFileBody(BaseModel):
+    content: str = Field(max_length=2 * 1024 * 1024)
+
+
 def _clean_text(value: str) -> str:
     return _CONTROL_RE.sub("", value).strip()
 
 
-def create_app(settings: Settings) -> FastAPI:
+def _safe_update(updates: updater.Updater) -> None:
+    try:
+        updates.update()
+    except Exception as exc:  # message lisible, jamais de trace brute
+        recent_errors.record("mise à jour de yt-dlp", str(exc))
+        updates.state = {"state": "failed", "message": str(exc), "newVersion": None, "restartRequired": False}
+
+
+def _test_cookies(userdata: UserData) -> dict:
+    """Vérifie que les cookies configurés se chargent (sans jamais les renvoyer)."""
+    cfg = userdata.config()
+    if cfg.cookies_mode == "file":
+        summary = userdata.cookies_summary()
+        if not summary:
+            return {"ok": False, "message": "Aucun fichier cookies.txt importé."}
+        if summary["expired"]:
+            return {"ok": False, "message": "Ces cookies ont expiré : exportez-les à nouveau."}
+        return {"ok": True, "message": f"{summary['count']} cookies prêts."}
+    if cfg.cookies_mode == "firefox":
+        try:
+            from yt_dlp.cookies import extract_cookies_from_browser
+
+            jar = extract_cookies_from_browser("firefox")
+        except Exception as exc:  # profil introuvable, base verrouillée…
+            return {"ok": False, "message": extract.friendly_error(exc)}
+        youtube = sum(1 for c in jar if "youtube" in c.domain)
+        if not len(jar):
+            return {"ok": False, "message": "Firefox ne contient aucun cookie : connectez-vous d'abord aux sites voulus."}
+        return {"ok": True, "message": f"{len(jar)} cookies lus dans Firefox, dont {youtube} pour YouTube."}
+    return {"ok": False, "message": "Aucune source de cookies choisie."}
+
+
+RESTART_UNAVAILABLE = (
+    "Redémarrage automatique indisponible dans ce mode de lancement : arrêtez le serveur (Ctrl+C) "
+    "puis relancez « uv run music »."
+)
+
+
+def create_app(
+    settings: Settings,
+    userdata: UserData | None = None,
+    restart: Callable[[], None] | None = None,
+    updates: updater.Updater | None = None,
+) -> FastAPI:
     store = JobStore()
-    rt = Runtime.create(settings)
+    userdata = userdata or UserData()
+    started_at = time.time()
+    updates = updates or updater.Updater(updater.find_project_root(), userdata.root)
+    rt = Runtime.create(settings, userdata)
     searcher = SearchService()
     cache = Cache(settings.cache_dir, settings.ttl_s, settings.max_cache_bytes)
     allowed_hosts = {f"{h}:{settings.port}" for h in ("127.0.0.1", "localhost")} | {"127.0.0.1", "localhost"}
@@ -123,6 +186,7 @@ def create_app(settings: Settings) -> FastAPI:
         task.cancel()
 
     app = FastAPI(title="Music", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.jobs = store
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
@@ -167,8 +231,91 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/api/health")
     async def health() -> dict:
-        checks = await asyncio.to_thread(doctor.run)
-        return {"checks": [c.__dict__ for c in checks]}
+        return {"ok": True, "pid": os.getpid(), "startedAt": started_at, "supervised": restart is not None}
+
+    @app.post("/api/system/restart", status_code=202)
+    async def restart_server() -> JSONResponse:
+        if restart is None:
+            raise HTTPException(409, RESTART_UNAVAILABLE)
+
+        def go() -> None:
+            store.cancel_all()  # tue les ffmpeg en cours : aucun processus orphelin
+            restart()
+
+        # Laisse partir la réponse avant de couper le serveur.
+        asyncio.get_running_loop().call_later(0.3, go)
+        return JSONResponse({"restarting": True}, status_code=202)
+
+    @app.get("/api/system/ytdlp")
+    async def ytdlp_status(refresh: bool = False) -> dict:
+        return await asyncio.to_thread(updates.status, refresh)
+
+    @app.post("/api/system/ytdlp/update", status_code=202)
+    async def ytdlp_update() -> dict:
+        ok, reason = updates.supported()
+        if not ok:
+            raise HTTPException(409, reason)
+        if updates.state.get("state") == "running":
+            raise HTTPException(409, "Une mise à jour est déjà en cours.")
+        updates.state = {**updates.state, "state": "running", "message": "Mise à jour en cours…"}
+        threading.Thread(target=_safe_update, args=(updates,), daemon=True).start()
+        return await asyncio.to_thread(updates.status)
+
+    def settings_view() -> dict:
+        cfg = userdata.config()
+        return {
+            "cookies": {"mode": cfg.cookies_mode, "usage": cfg.cookies_usage, "file": userdata.cookies_summary()},
+        }
+
+    @app.get("/api/settings")
+    async def get_settings() -> dict:
+        return settings_view()
+
+    @app.put("/api/settings")
+    async def put_settings(body: SettingsBody) -> dict:
+        if body.cookies:
+            changes = {}
+            if body.cookies.mode:
+                changes["cookies_mode"] = body.cookies.mode
+            if body.cookies.usage:
+                changes["cookies_usage"] = body.cookies.usage
+            if changes:
+                userdata.update(**changes)
+        return settings_view()
+
+    @app.post("/api/settings/cookies")
+    async def import_cookies(body: CookieFileBody) -> dict:
+        summary = userdata.import_cookies(body.content)
+        userdata.update(cookies_mode="file")
+        return summary
+
+    @app.delete("/api/settings/cookies", status_code=204)
+    async def delete_cookies() -> Response:
+        userdata.delete_cookies()
+        if userdata.config().cookies_mode == "file":
+            userdata.update(cookies_mode="none")
+        return Response(status_code=204)
+
+    @app.post("/api/settings/cookies/test")
+    async def test_cookies() -> dict:
+        return await asyncio.to_thread(_test_cookies, userdata)
+
+    @app.get("/api/system")
+    async def system() -> dict:
+        checks, versions = await asyncio.gather(asyncio.to_thread(doctor.run), asyncio.to_thread(doctor.versions))
+        return {
+            "versions": versions,
+            "checks": [c.__dict__ for c in checks],
+            "cache": {"bytes": await asyncio.to_thread(cache.size), "path": str(settings.cache_dir)},
+            "dataDir": str(userdata.root),
+            "errors": recent_errors.list(),
+        }
+
+    @app.post("/api/system/cache/clear")
+    async def clear_cache() -> dict:
+        removed, freed = await asyncio.to_thread(cache.clear, store.active_ids())
+        store.forget(removed)
+        return {"freed": freed, "removed": len(removed)}
 
     @app.get("/api/search")
     async def search(q: str = "") -> dict:

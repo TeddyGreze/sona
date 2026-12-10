@@ -41,7 +41,7 @@ def fakes(monkeypatch, opus_source):
     state = {"active": 0, "peak": 0}
     lock = threading.Lock()
 
-    def slow_analyze(url, as_playlist=False):
+    def slow_analyze(url, as_playlist=False, cookies=None):
         with lock:
             state["active"] += 1
             state["peak"] = max(state["peak"], state["active"])
@@ -50,7 +50,7 @@ def fakes(monkeypatch, opus_source):
             state["active"] -= 1
         return extract.AnalyzeResult("track", dict(INFO))
 
-    def fake_download(info, dest, on_progress=None, token=None):
+    def fake_download(info, dest, on_progress=None, token=None, cookies=None):
         dst = dest / "source.webm"
         shutil.copy(opus_source, dst)
         return dst

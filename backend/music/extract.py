@@ -24,7 +24,40 @@ MIX_MAX_ENTRIES = 25
 
 
 class SourceError(Exception):
-    """Erreur côté source, avec un message lisible par l'utilisateur."""
+    """Erreur côté source, avec un message lisible par l'utilisateur.
+
+    `auth` : le contenu demande une session (limite d'âge, connexion, membres…) ; des cookies peuvent aider.
+    """
+
+    def __init__(self, message: str, auth: bool = False) -> None:
+        super().__init__(message)
+        self.auth = auth
+
+
+_AUTH_HINTS = (
+    "confirm your age", "age-restricted", "inappropriate for some users", "not a bot", "login required",
+    "logged-in", "logged in", "log in", "sign in", "members-only", "join this channel", "use --cookies",
+)
+
+
+def needs_auth(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return any(h in text for h in _AUTH_HINTS)
+
+
+def _source_error(exc: BaseException) -> SourceError:
+    return SourceError(friendly_error(exc), auth=needs_auth(exc))
+
+
+def cookie_options(store: Any) -> dict[str, Any] | None:
+    """Options yt-dlp pour les cookies configurés, ou None s'il n'y en a pas."""
+    cfg = store.config()
+    if cfg.cookies_mode == "firefox":
+        return {"cookiesfrombrowser": ("firefox",)}
+    if cfg.cookies_mode == "file":
+        stream = store.cookie_stream()
+        return {"cookiefile": stream} if stream else None
+    return None
 
 
 @dataclass
@@ -69,6 +102,8 @@ def _options(**extra: Any) -> dict[str, Any]:
 
 
 _ERROR_RULES: list[tuple[tuple[str, ...], str]] = [
+    (("could not find firefox", "firefox cookies database", "failed to decrypt", "could not copy chrome cookie"),
+     "Impossible de lire les cookies de Firefox : vérifiez qu'il est installé et connecté, ou importez un cookies.txt."),
     (("private video", "is private", "this video is private"), "Cette vidéo est privée."),
     (("confirm you’re not a bot", "confirm you're not a bot"),
      "YouTube demande une vérification anti-robot. Réessayez dans un moment ou mettez yt-dlp à jour."),
@@ -184,10 +219,10 @@ def quick_preview(url: str, timeout: float = 3.0) -> dict[str, Any] | None:
     }
 
 
-def analyze(raw_url: str, as_playlist: bool = False) -> AnalyzeResult:
+def analyze(raw_url: str, as_playlist: bool = False, cookies: dict[str, Any] | None = None) -> AnalyzeResult:
     url = normalize_url(raw_url)
     mix = is_mix(_list_id(url))
-    extra: dict[str, Any] = {}
+    extra: dict[str, Any] = dict(cookies or {})
     if as_playlist:
         extra["noplaylist"] = False
         if mix:
@@ -196,7 +231,7 @@ def analyze(raw_url: str, as_playlist: bool = False) -> AnalyzeResult:
         with yt_dlp.YoutubeDL(_options(**extra)) as ydl:
             info = ydl.extract_info(url, download=False)
     except (DownloadError, ExtractorError) as exc:
-        raise SourceError(friendly_error(exc)) from exc
+        raise _source_error(exc) from exc
     if not info:
         raise SourceError("Ce lien ne contient rien à télécharger.")
 
@@ -237,9 +272,11 @@ def download(
     dest_dir: Path,
     on_progress: Callable[[float], None] | None = None,
     token: CancelToken | None = None,
+    cookies: dict[str, Any] | None = None,
 ) -> Path:
     """Télécharge la meilleure piste audio dans `dest_dir/source.<ext>`."""
     opts = _options(
+        **(cookies or {}),
         outtmpl={"default": str(dest_dir / "source.%(ext)s")},
         progress_hooks=[_progress_hook(on_progress, token)],
         paths={"home": str(dest_dir), "temp": str(dest_dir)},
@@ -253,7 +290,7 @@ def download(
     except (DownloadError, ExtractorError) as exc:
         if token and token.cancelled:
             raise Cancelled() from exc
-        raise SourceError(friendly_error(exc)) from exc
+        raise _source_error(exc) from exc
 
     files = [p for p in dest_dir.glob("source.*") if not p.name.endswith((".part", ".ytdl"))]
     if not files:
@@ -267,7 +304,7 @@ def search(query: str, limit: int = 8) -> list[dict[str, Any]]:
         with yt_dlp.YoutubeDL(_options(noplaylist=False, playlistend=limit)) as ydl:
             info = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
     except (DownloadError, ExtractorError) as exc:
-        raise SourceError(friendly_error(exc)) from exc
+        raise _source_error(exc) from exc
     entries = [_entry(e) for e in (info or {}).get("entries") or [] if e]
     return [e for e in entries if e["url"]][:limit]
 
