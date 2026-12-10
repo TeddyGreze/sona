@@ -3,7 +3,16 @@
 export type CookieSummary = { count: number; domains: string[]; expires: number | null; expired: boolean }
 export type CookieMode = 'none' | 'firefox' | 'file'
 export type CookieUsage = 'needed' | 'always'
-export type ServerSettings = { cookies: { mode: CookieMode; usage: CookieUsage; file: CookieSummary | null } }
+export type MetadataSettings = {
+  itunes: boolean
+  deezer: boolean
+  lrclib: boolean
+  acoustid: { configured: boolean; hint: string }
+}
+export type ServerSettings = {
+  cookies: { mode: CookieMode; usage: CookieUsage; file: CookieSummary | null }
+  metadata: MetadataSettings
+}
 
 export type Check = { name: string; ok: boolean; version: string; hint: string; warning: boolean }
 export type SystemInfo = {
@@ -49,6 +58,8 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 export const getSettings = () => call<ServerSettings>('/api/settings')
 export const putSettings = (cookies: Partial<{ mode: CookieMode; usage: CookieUsage }>) =>
   call<ServerSettings>('/api/settings', { method: 'PUT', body: JSON.stringify({ cookies }) })
+export const putMetadata = (metadata: Partial<{ itunes: boolean; deezer: boolean; lrclib: boolean; acoustidKey: string }>) =>
+  call<ServerSettings>('/api/settings', { method: 'PUT', body: JSON.stringify({ metadata }) })
 export const importCookies = (content: string) =>
   call<CookieSummary>('/api/settings/cookies', { method: 'POST', body: JSON.stringify({ content }) })
 export const deleteCookies = () => call<void>('/api/settings/cookies', { method: 'DELETE' })

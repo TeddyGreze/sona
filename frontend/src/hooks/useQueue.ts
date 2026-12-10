@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
 import { createTrack, deleteTrack, watchTrack } from '../api'
 import { moveItem, newItem, type Edits, type QueueItem } from '../lib/queue'
-import type { TrackState } from '../types'
+import type { Lookup, TrackState } from '../types'
 
 type State = { items: QueueItem[]; selected: string | null }
 
@@ -15,6 +15,7 @@ type Action =
   | { type: 'order'; uids: string[] }
   | { type: 'select'; uid: string | null }
   | { type: 'edits'; uid: string; patch: Partial<Edits> }
+  | { type: 'lookup'; uid: string; lookup: Lookup }
 
 function reducer(state: State, action: Action): State {
   const map = (fn: (i: QueueItem) => QueueItem) => ({ ...state, items: state.items.map(fn) })
@@ -48,6 +49,8 @@ function reducer(state: State, action: Action): State {
       return { ...state, selected: action.uid }
     case 'edits':
       return map((i) => (i.uid === action.uid ? { ...i, edits: { ...i.edits, ...action.patch } } : i))
+    case 'lookup':
+      return map((i) => (i.uid === action.uid ? { ...i, lookup: action.lookup } : i))
   }
 }
 
@@ -57,7 +60,12 @@ function loadInitial(): State {
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY)
     if (raw) {
-      const items = (JSON.parse(raw) as QueueItem[]).map((i) => ({ ...i, state: null }))
+      const items = (JSON.parse(raw) as QueueItem[]).map((i) => ({
+        ...i,
+        state: null,
+        lookup: undefined,
+        edits: { ...i.edits, match: i.edits.match ?? null },
+      }))
       return { items, selected: null }
     }
   } catch {
@@ -80,7 +88,7 @@ export function useQueue() {
 
   // Persistance (sans l'état serveur, retrouvé à la reconnexion).
   useEffect(() => {
-    const light = state.items.map((i) => ({ ...i, state: null }))
+    const light = state.items.map((i) => ({ ...i, state: null, lookup: undefined }))
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(light))
   }, [state.items])
 
@@ -168,7 +176,7 @@ export function useQueue() {
       const item = itemsRef.current.find((i) => i.uid === uid)
       if (!item) return
       if (item.trackId) void deleteTrack(item.trackId)
-      const reset = { trackId: null, state: null, error: null }
+      const reset = { trackId: null, state: null, error: null, lookup: undefined }
       dispatch({ type: 'patch', uid, patch: reset })
       submit({ ...item, ...reset })
     },
@@ -204,6 +212,7 @@ export function useQueue() {
     setOrder: useCallback((uids: string[]) => dispatch({ type: 'order', uids }), []),
     select: useCallback((uid: string | null) => dispatch({ type: 'select', uid }), []),
     setEdits: useCallback((uid: string, patch: Partial<Edits>) => dispatch({ type: 'edits', uid, patch }), []),
+    setLookup: useCallback((uid: string, lookup: Lookup) => dispatch({ type: 'lookup', uid, lookup }), []),
   }
 }
 

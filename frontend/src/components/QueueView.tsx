@@ -4,6 +4,7 @@ import type { BatchController } from '../hooks/useBatch'
 import type { Queue } from '../hooks/useQueue'
 import type { ExportSettings } from '../hooks/useSettings'
 import { buildBatch } from '../lib/batch'
+import { applyMatch, bestSure } from '../lib/match'
 import { effectiveRange } from '../lib/queue'
 import { BatchPanel } from './BatchPanel'
 import { QueueRow } from './QueueRow'
@@ -76,7 +77,18 @@ export function QueueView({ queue, settings, onSettings, batch }: Props) {
         </AnimatePresence>
       </Reorder.Group>
 
-      <BatchPanel items={queue.items} settings={settings} onSettings={onSettings} batch={batch} />
+      <BatchPanel
+        items={queue.items}
+        settings={settings}
+        onSettings={onSettings}
+        batch={batch}
+        onApplySure={() => {
+          for (const item of queue.items) {
+            const sure = !item.edits.match && bestSure(item.lookup)
+            if (sure) queue.setEdits(item.uid, applyMatch(item.edits, sure))
+          }
+        }}
+      />
     </div>
   )
 }

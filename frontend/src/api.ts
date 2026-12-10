@@ -1,4 +1,4 @@
-import type { BatchState, ExportState, FormatId, Meta, TrackState } from './types'
+import type { BatchState, Candidate, ExportState, FormatId, Meta, TrackState } from './types'
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   let res: Response
@@ -58,13 +58,16 @@ export const createTrack = (url: string, playlist = false) => post<{ id: string 
 /** Annule la préparation d'une piste et libère ses fichiers ; sans effet si elle a déjà expiré. */
 export const deleteTrack = (id: string) => fetch(`/api/tracks/${id}`, { method: 'DELETE' }).catch(() => undefined)
 
+type LyricsMode = 'off' | 'embed' | 'lrc'
+
 export type BatchBody = {
-  items: ({ trackId: string; start: number; end: number; fadeIn: number; fadeOut: number } & Meta)[]
+  items: ({ trackId: string; start: number; end: number; fadeIn: number; fadeOut: number; coverUrl: string | null } & Meta)[]
   format: FormatId
   quality: string
   squareCover: boolean
   includeCover: boolean
   numbered: boolean
+  lyrics: LyricsMode
 }
 
 export const createBatch = (body: BatchBody) => post<{ id: string }>('/api/batches', body)
@@ -81,6 +84,8 @@ export type ExportBody = {
   quality: string
   squareCover: boolean
   includeCover: boolean
+  coverUrl: string | null
+  lyrics: LyricsMode
 } & Meta
 
 export const createExport = (trackId: string, body: ExportBody) =>
@@ -89,6 +94,22 @@ export const createExport = (trackId: string, body: ExportBody) =>
 export const audioUrl = (id: string) => `/api/tracks/${id}/audio`
 export const coverUrl = (id: string) => `/api/tracks/${id}/cover`
 export const exportFileUrl = (id: string) => `/api/exports/${id}/file`
+export const exportLrcUrl = (id: string) => `/api/exports/${id}/lrc`
+export const batchLrcUrl = (id: string, index: number) => `/api/batches/${id}/files/${index}/lrc`
+
+export async function getMatches(
+  trackId: string,
+  params: { title: string; artist: string; start: number; end: number; q?: string },
+): Promise<Candidate[]> {
+  const qs = new URLSearchParams({ ...params, start: String(params.start), end: String(params.end), q: params.q ?? '' })
+  const res = await fetch(`/api/tracks/${trackId}/matches?${qs}`).catch(() => null)
+  if (!res) throw new Error('Le serveur local ne répond pas.')
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? 'Recherche impossible.')
+  return ((await res.json()) as { candidates: Candidate[] }).candidates
+}
+
+export const fingerprintMatches = (trackId: string, body: { start: number; end: number; title: string; artist: string }) =>
+  post<{ candidates: Candidate[] }>(`/api/tracks/${trackId}/fingerprint`, body).then((r) => r.candidates)
 
 const FINAL = new Set(['ready', 'playlist', 'error', 'done', 'cancelled'])
 

@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
-import { createExport, exportFileUrl, watchExport, type ExportBody } from '../api'
-import type { ExportSettings } from '../hooks/useSettings'
+import { createExport, exportFileUrl, exportLrcUrl, watchExport, type ExportBody } from '../api'
+import type { ExportSettings, LyricsMode } from '../hooks/useSettings'
 import { triggerDownload } from '../lib/download'
 import { effectiveQuality, exportNotes } from '../lib/quality'
 import type { ExportState, FormatOption, Meta, SourceInfo } from '../types'
@@ -15,6 +15,8 @@ type Props = {
   selection: { start: number; end: number; fadeIn: number; fadeOut: number }
   meta: Meta
   hasCover: boolean
+  /** Pochette HD d'une correspondance appliquée (sinon la miniature de la source). */
+  coverUrl: string | null
   settings: ExportSettings
   onSettings: (patch: Partial<ExportSettings>) => void
   /** Dans la file : les réglages sont ceux du lot, on n'affiche qu'un résumé et l'export de cette piste seule. */
@@ -39,10 +41,11 @@ export function ExportPanel(p: Props) {
   const qualityLabel = format.qualities.find((q) => q.id === quality)?.label ?? quality
   const trimmed = p.selection.start > 0.01 || p.selection.end < p.duration - 0.01
   const notes = exportNotes({ format, quality, source: p.source, trimmed, fades })
-  const includeCover = settings.includeCover && p.hasCover
+  const hasAnyCover = p.hasCover || !!p.coverUrl
+  const includeCover = settings.includeCover && hasAnyCover
 
   // Tout changement de réglage rend le fichier précédent obsolète.
-  const signature = JSON.stringify([p.selection, p.meta, format.id, quality, includeCover, settings.square])
+  const signature = JSON.stringify([p.selection, p.meta, format.id, quality, includeCover, settings.square, p.coverUrl, settings.lyrics])
   const lastSignature = useRef(signature)
   useEffect(() => {
     if (signature !== lastSignature.current) {
@@ -65,6 +68,8 @@ export function ExportPanel(p: Props) {
       quality,
       squareCover: settings.square,
       includeCover,
+      coverUrl: p.coverUrl,
+      lyrics: settings.lyrics,
     }
     try {
       const { id } = await createExport(p.trackId, body)
@@ -99,8 +104,17 @@ export function ExportPanel(p: Props) {
           </span>
           <span className="done-text">
             <strong>{job.state.filename}</strong>
-            <span>{job.state.size ? sizeLabel(job.state.size) : ''} dans vos téléchargements</span>
+            <span>
+              {job.state.size ? sizeLabel(job.state.size) : ''} dans vos téléchargements
+              {job.state.lyrics === 'synced' ? ', paroles synchronisées incluses' : job.state.lyrics === 'plain' ? ', paroles incluses' : ''}
+            </span>
           </span>
+          {job.state.lrc ? (
+            // Second fichier : déclenché par un clic, donc jamais bloqué par le navigateur.
+            <a className="button is-quiet" href={exportLrcUrl(job.id)} download>
+              Paroles (.lrc)
+            </a>
+          ) : null}
           <a className="button is-quiet" href={exportFileUrl(job.id)} download>
             Télécharger à nouveau
           </a>
@@ -142,7 +156,8 @@ export function ExportPanel(p: Props) {
           <strong>
             {shortFormatLabel(format)}, {qualityLabel}
           </strong>
-          {includeCover ? (settings.square ? ', pochette carrée' : ', pochette') : ''}.
+          {includeCover ? (p.coverUrl ? ', pochette HD' : settings.square ? ', pochette carrée' : ', pochette') : ''}
+          {settings.lyrics !== 'off' ? (settings.lyrics === 'lrc' ? ', paroles et .lrc' : ', paroles') : ''}.
         </p>
         {action}
       </section>
@@ -217,15 +232,35 @@ export function ExportPanel(p: Props) {
       <div className="toggles">
         <Switch
           checked={includeCover}
-          disabled={!p.hasCover}
+          disabled={!hasAnyCover}
           onChange={(v) => p.onSettings({ includeCover: v })}
-          label={p.hasCover ? 'Intégrer la pochette' : 'Aucune pochette disponible'}
+          label={hasAnyCover ? (p.coverUrl ? 'Intégrer la pochette HD' : 'Intégrer la pochette') : 'Aucune pochette disponible'}
         />
-        <Switch checked={settings.square} disabled={!includeCover} onChange={(v) => p.onSettings({ square: v })} label="Recadrer en carré" />
+        {p.coverUrl ? null : (
+          <Switch checked={settings.square} disabled={!includeCover} onChange={(v) => p.onSettings({ square: v })} label="Recadrer en carré" />
+        )}
       </div>
+      <LyricsSelect value={settings.lyrics} onChange={(lyrics) => p.onSettings({ lyrics })} />
 
       {action}
     </section>
+  )
+}
+
+export function LyricsSelect({ value, onChange }: { value: LyricsMode; onChange: (v: LyricsMode) => void }) {
+  return (
+    <div className="field is-inline">
+      <label className="field-label" htmlFor="lyrics-mode">
+        Paroles
+      </label>
+      <div className="select is-small">
+        <select id="lyrics-mode" value={value} onChange={(e) => onChange(e.target.value as LyricsMode)}>
+          <option value="embed">Intégrées au fichier</option>
+          <option value="lrc">Intégrées + fichier .lrc</option>
+          <option value="off">Aucune</option>
+        </select>
+      </div>
+    </div>
   )
 }
 

@@ -15,6 +15,7 @@ type Props = {
   webpageUrl: string | undefined
   playlistUrl: string | null | undefined
   onOpenPlaylist: (url: string) => void
+  children?: React.ReactNode
 }
 
 const PLATFORM_NAMES: Record<string, string> = {
@@ -78,6 +79,7 @@ export function TrackHeader(p: Props) {
             </button>
           ) : null}
         </p>
+        {p.children}
       </div>
     </header>
   )

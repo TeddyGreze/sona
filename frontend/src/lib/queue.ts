@@ -1,4 +1,5 @@
-import type { Meta, TrackState } from '../types'
+import type { Lookup, Meta, TrackState } from '../types'
+import type { AppliedMatch } from './match'
 import { canonicalKey } from './urls'
 
 export type Range = { start: number; end: number }
@@ -11,6 +12,8 @@ export type Edits = {
   fadeOut: number
   /** null : métadonnées suggérées par le serveur. */
   meta: Meta | null
+  /** Correspondance appliquée (métadonnées + pochette HD), annulable. */
+  match: AppliedMatch | null
 }
 
 export type QueueItem = {
@@ -23,6 +26,8 @@ export type QueueItem = {
   /** Erreur de soumission ou de connexion (avant ou hors du flux d'état serveur). */
   error: string | null
   edits: Edits
+  /** Recherche de correspondances (non conservée au rechargement). */
+  lookup?: Lookup
 }
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
@@ -36,7 +41,7 @@ export function newItem(url: string, asPlaylist = false): QueueItem {
     trackId: null,
     state: null,
     error: null,
-    edits: { range: null, fadeIn: 0, fadeOut: 0, meta: null },
+    edits: { range: null, fadeIn: 0, fadeOut: 0, meta: null, match: null },
   }
 }
 
@@ -61,7 +66,7 @@ export function effectiveMeta(item: QueueItem): Meta {
 
 export function isModified(item: QueueItem): boolean {
   const e = item.edits
-  return e.range !== null || e.fadeIn > 0 || e.fadeOut > 0 || e.meta !== null
+  return e.range !== null || e.fadeIn > 0 || e.fadeOut > 0 || e.meta !== null || e.match !== null
 }
 
 export function moveItem<T>(list: T[], from: number, to: number): T[] {

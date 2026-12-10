@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -42,6 +43,10 @@ def default_data_dir() -> Path:
 class ServerConfig:
     cookies_mode: str = "none"      # none | firefox | file
     cookies_usage: str = "needed"   # needed (second essai si restreint) | always
+    itunes: bool = True
+    deezer: bool = True
+    lrclib: bool = True
+    acoustid_key: str = ""
 
 
 def _write_atomic(path: Path, text: str) -> None:
@@ -114,6 +119,10 @@ class UserData:
 
 def _validate(cfg: ServerConfig) -> None:
     if cfg.cookies_mode not in COOKIE_MODES or cfg.cookies_usage not in COOKIE_USAGES:
+        raise InvalidInput("Réglage inconnu.")
+    if cfg.acoustid_key and not re.fullmatch(r"[A-Za-z0-9]{6,64}", cfg.acoustid_key):
+        raise InvalidInput("Clé AcoustID invalide : elle ne contient que des lettres et des chiffres.")
+    if not all(isinstance(v, bool) for v in (cfg.itunes, cfg.deezer, cfg.lrclib)):
         raise InvalidInput("Réglage inconnu.")
 
 

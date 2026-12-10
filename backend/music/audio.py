@@ -191,6 +191,23 @@ def detect_silences(
     return silences
 
 
+def fingerprint(
+    path: Path, start: float, end: float, max_length: float = 120, token: CancelToken | None = None
+) -> tuple[str, float]:
+    """Empreinte Chromaprint (base64 compressé, format AcoustID) de la sélection, limitée à `max_length` s."""
+    length = max(0.0, min(end - start, max_length))
+    res = _run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{start:.3f}", "-t", f"{length:.3f}",
+         "-i", str(path), "-map", "0:a:0", "-f", "chromaprint", "-fp_format", "base64", "-"],
+        timeout=120,
+        token=token,
+    )
+    fp = res.stdout.decode(errors="ignore").strip()
+    if res.returncode != 0 or not fp:
+        raise AudioError("Impossible de calculer l'empreinte audio.")
+    return fp, length
+
+
 def build_export_args(src: Path, dst: Path, spec: ExportSpec, source_codec: str) -> list[str]:
     if spec.fmt not in formats.FORMATS:
         raise InvalidInput("Format de sortie inconnu.")

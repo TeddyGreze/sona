@@ -5,7 +5,8 @@ import { batchQualities, buildBatch } from '../lib/batch'
 import { canPickDirectory, pickDirectory } from '../lib/download'
 import type { AutoTrim, QueueItem } from '../lib/queue'
 import type { FormatId } from '../types'
-import { shortFormatLabel, sizeLabel, Switch } from './ExportPanel'
+import { LyricsSelect, shortFormatLabel, sizeLabel, Switch } from './ExportPanel'
+import { bestSure } from '../lib/match'
 import { AlertIcon, CheckIcon, DownloadIcon, FolderIcon } from './Icons'
 
 type Props = {
@@ -13,11 +14,13 @@ type Props = {
   settings: ExportSettings
   onSettings: (patch: Partial<ExportSettings>) => void
   batch: BatchController
+  /** Applique toutes les correspondances sûres non encore appliquées. */
+  onApplySure: () => void
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
 
-export function BatchPanel({ items, settings, onSettings, batch }: Props) {
+export function BatchPanel({ items, settings, onSettings, batch, onApplySure }: Props) {
   const readyItems = items.filter((i) => i.state?.status === 'ready')
   const formats = readyItems.find((i) => i.state?.formats)?.state?.formats ?? []
   const format = formats.find((f) => f.id === settings.format) ?? formats[0]
@@ -28,6 +31,8 @@ export function BatchPanel({ items, settings, onSettings, batch }: Props) {
   const run = batch.run
   const state = run?.state
   const folderSupported = canPickDirectory()
+  const sureCount = items.filter((i) => !i.edits.match && bestSure(i.lookup)).length
+  const lookingUp = items.some((i) => i.lookup?.status === 'loading')
 
   const startZip = () => {
     if (body) void batch.start(body, uids, 'zip')
@@ -105,6 +110,21 @@ export function BatchPanel({ items, settings, onSettings, batch }: Props) {
         </ul>
       ) : null}
 
+      <div className="batch-match">
+        <span className="settings-note">
+          {lookingUp
+            ? 'Recherche des vraies infos des morceaux…'
+            : sureCount
+              ? `${sureCount} ${sureCount > 1 ? 'correspondances sûres trouvées' : 'correspondance sûre trouvée'} (titre, album, année, pochette HD).`
+              : 'Les infos des morceaux se règlent piste par piste.'}
+        </span>
+        {sureCount ? (
+          <button type="button" className="button is-secondary is-small" onClick={onApplySure}>
+            Appliquer les correspondances sûres
+          </button>
+        ) : null}
+      </div>
+
       <div className="batch-options">
         <div className="field is-inline">
           <label className="field-label" htmlFor="auto-trim">
@@ -133,6 +153,7 @@ export function BatchPanel({ items, settings, onSettings, batch }: Props) {
           />
           <Switch checked={settings.numbered} onChange={(v) => onSettings({ numbered: v })} label="Numéroter selon l’ordre" />
         </div>
+        <LyricsSelect value={settings.lyrics} onChange={(lyrics) => onSettings({ lyrics })} />
       </div>
 
       {pending > 0 || failed > 0 ? (

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ExportSettings } from '../hooks/useSettings'
 import type { FormatOption, TrackState } from '../types'
 import { batchQualities, buildBatch } from './batch'
+import { applyMatch } from './match'
 import { newItem } from './queue'
 
 const fmt = (id: 'mp3' | 'opus', copy: boolean): FormatOption => ({
@@ -21,7 +22,7 @@ const ready = (title: string, copyOpus: boolean): TrackState => ({
 })
 
 const settings: ExportSettings = {
-  format: 'mp3', quality: {}, includeCover: true, square: true, autoTrim: 'silence', numbered: true,
+  format: 'mp3', quality: {}, includeCover: true, square: true, autoTrim: 'silence', numbered: true, lyrics: 'lrc',
 }
 
 function item(state: TrackState | null, trackId: string | null = 't', error: string | null = null) {
@@ -32,7 +33,7 @@ describe('buildBatch', () => {
   it('prend les pistes prêtes dans l’ordre, avec coupe auto et retouches', () => {
     const a = item(ready('A', true), 'ta')
     const b = { ...item(ready('B', true), 'tb') }
-    b.edits = { range: { start: 10, end: 50 }, fadeIn: 1, fadeOut: 0, meta: { title: 'B2', artist: 'X', album: 'Y' } }
+    b.edits = { range: { start: 10, end: 50 }, fadeIn: 1, fadeOut: 0, meta: { title: 'B2', artist: 'X', album: 'Y' }, match: null }
     const loading = item({ ...ready('C', true), status: 'downloading' }, 'tc')
     const broken = item(null, null, 'Vidéo privée')
     const { body, uids, pending, failed } = buildBatch([a, loading, b, broken], settings)
@@ -40,10 +41,22 @@ describe('buildBatch', () => {
     expect(pending).toBe(1)
     expect(failed).toBe(1)
     expect(body!.items).toEqual([
-      { trackId: 'ta', start: 2, end: 95, fadeIn: 0, fadeOut: 0, title: 'A', artist: 'A', album: '' },
-      { trackId: 'tb', start: 10, end: 50, fadeIn: 1, fadeOut: 0, title: 'B2', artist: 'X', album: 'Y' },
+      { trackId: 'ta', start: 2, end: 95, fadeIn: 0, fadeOut: 0, title: 'A', artist: 'A', album: '', coverUrl: null },
+      { trackId: 'tb', start: 10, end: 50, fadeIn: 1, fadeOut: 0, title: 'B2', artist: 'X', album: 'Y', coverUrl: null },
     ])
-    expect(body).toMatchObject({ format: 'mp3', quality: 'v0', numbered: true, squareCover: true })
+    expect(body).toMatchObject({ format: 'mp3', quality: 'v0', numbered: true, squareCover: true, lyrics: 'lrc' })
+  })
+  it('transmet les vraies métadonnées et la pochette HD d’une correspondance appliquée', () => {
+    const a = item(ready('A', true), 'ta')
+    const hd = 'https://is1-ssl.mzstatic.com/x/1200x1200bb.jpg'
+    a.edits = applyMatch(a.edits, {
+      source: 'itunes', sourceLabel: 'Apple Music', id: '1', title: 'Thriller', artist: 'Michael Jackson', album: 'Thriller',
+      year: '1982', track: 4, trackTotal: 9, disc: 1, genre: 'Pop', isrc: 'USSM19902989', duration: 358, cover: hd,
+      score: 1, confidence: 'sure',
+    })
+    expect(buildBatch([a], settings).body!.items[0]).toMatchObject({
+      title: 'Thriller', year: '1982', track: 4, trackTotal: 9, disc: 1, genre: 'Pop', isrc: 'USSM19902989', coverUrl: hd,
+    })
   })
   it('aucun corps sans piste prête', () => {
     expect(buildBatch([item(null, null)], settings).body).toBeNull()

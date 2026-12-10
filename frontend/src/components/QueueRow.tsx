@@ -1,8 +1,8 @@
 import { Reorder, useDragControls } from 'motion/react'
 import type { KeyboardEvent } from 'react'
-import { coverUrl } from '../api'
 import type { RowExport } from '../hooks/useBatch'
 import { itemStatus } from '../hooks/useQueue'
+import { bestSure, effectiveCover } from '../lib/match'
 import { effectiveMeta, isModified, type QueueItem, type Range } from '../lib/queue'
 import { formatDuration } from '../lib/time'
 import { AlertIcon, CheckIcon, ListIcon, ScissorsIcon } from './Icons'
@@ -77,7 +77,8 @@ export function QueueRow({ item, range, exportRow, onOpen, onRemove, onRetry, on
   const isPlaylist = s?.status === 'playlist'
   const title = isPlaylist ? (s?.title ?? 'Playlist') : meta.title || s?.preview?.title || s?.title || hostOf(item.url)
   const subtitle = isPlaylist ? 'Playlist' : meta.artist || s?.preview?.uploader || s?.uploader || item.url
-  const thumb = s?.status === 'ready' && s.hasCover && item.trackId ? coverUrl(item.trackId) : (s?.preview?.thumbnail ?? s?.thumbnail ?? null)
+  const thumb = effectiveCover(item.trackId, item.edits, s?.status === 'ready' && !!s.hasCover, s?.preview?.thumbnail ?? s?.thumbnail ?? null)
+  const sure = !item.edits.match && bestSure(item.lookup)
   const duration = s?.status === 'ready' && s.duration ? s.duration : null
   const cut = !!range && duration !== null && (range.start > 0.05 || range.end < duration - 0.05)
   const status = describe(item, exportRow)
@@ -132,6 +133,15 @@ export function QueueRow({ item, range, exportRow, onOpen, onRemove, onRetry, on
           <span className="qrow-sub">{subtitle}</span>
         </span>
         <span className="qrow-meta">
+          {item.edits.match ? (
+            <span className="qrow-info is-applied" title={`Infos ${item.edits.match.candidate.sourceLabel} appliquées`}>
+              Infos
+            </span>
+          ) : sure ? (
+            <span className="qrow-info" title={`Correspondance sûre : ${sure.title}, ${sure.album}`}>
+              Infos dispo
+            </span>
+          ) : null}
           {isModified(item) || cut ? (
             <span className="qrow-cut" title="Découpe ou métadonnées modifiées">
               <ScissorsIcon width={13} height={13} />

@@ -17,8 +17,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import audio, extract, formats, smart, tags
+from . import audio, extract, formats, lyrics, metadata, smart, tags
 from .cancel import CancelToken, Cancelled
+from .covers import CoverStore
 from .config import Settings
 from .events import recent_errors
 from .jobs import Job
@@ -35,14 +36,19 @@ class Runtime:
     download_slots: threading.BoundedSemaphore
     encode_slots: threading.BoundedSemaphore
     userdata: UserData
+    http: metadata.Http
+    covers: CoverStore
 
     @classmethod
     def create(cls, settings: Settings, userdata: UserData | None = None) -> Runtime:
+        http = metadata.Http()
         return cls(
             settings,
             threading.BoundedSemaphore(max(1, settings.workers)),
             threading.BoundedSemaphore(max(1, settings.encoders)),
             userdata or UserData(),
+            http,
+            CoverStore(settings.cache_dir / "covers", http),
         )
 
 
@@ -282,6 +288,8 @@ class ExportRequest:
     fade_out: float = 0.0
     include_cover: bool = True
     square_cover: bool = True
+    cover_url: str | None = None   # pochette HD d'une correspondance appliquée
+    lyrics_mode: str = "off"       # off | embed | lrc
 
 
 @dataclass
@@ -293,12 +301,14 @@ class Export:
     progress: float = 0.0
     file: Path | None = None
     error: str | None = None
+    lyrics: str = "none"           # synced | plain | none
+    lrc: Path | None = None
     token: CancelToken = field(default_factory=CancelToken, repr=False)
 
     def public(self) -> dict[str, Any]:
         state: dict[str, Any] = {"status": self.status, "progress": round(self.progress, 3), "error": self.error}
         if self.file and self.status == "done":
-            state.update(filename=self.file.name, size=self.file.stat().st_size)
+            state.update(filename=self.file.name, size=self.file.stat().st_size, lyrics=self.lyrics, lrc=bool(self.lrc))
         return state
 
 
@@ -349,17 +359,49 @@ def assign_names(metas: list[Meta], ext: str, numbered: bool) -> list[str]:
     return names
 
 
-def _encode(track: Track, req: ExportRequest, dst: Path, on_progress, token: CancelToken, rt: Runtime) -> None:
+def _cover_for(track: Track, req: ExportRequest, rt: Runtime) -> bytes | None:
+    if not req.include_cover:
+        return None
+    if req.cover_url:
+        hd = rt.covers.get(req.cover_url)
+        if hd:
+            return hd
+    if track.cover_source_path.exists():
+        return tags.prepare_cover(track.cover_source_path.read_bytes(), square=req.square_cover)
+    return None
+
+
+def _lyrics_for(req: ExportRequest, rt: Runtime) -> lyrics.Lyrics | None:
+    if req.lyrics_mode == "off" or not rt.userdata.config().lrclib or not (req.meta.title and req.meta.artist):
+        return None
+    found = lyrics.fetch(rt.http, req.meta.artist, req.meta.title, req.meta.album, req.end - req.start)
+    if not found:
+        return None
+    chosen = lyrics.choose(found, req.end - req.start)
+    return chosen if (chosen.plain or chosen.synced) else None
+
+
+def _encode(
+    track: Track, req: ExportRequest, dst: Path, on_progress, token: CancelToken, rt: Runtime
+) -> tuple[str, Path | None]:
+    """Encode, puis tague (pochette, paroles). Renvoie (type de paroles, fichier .lrc éventuel)."""
     assert track.source is not None
     token.wait_slot(rt.encode_slots)
     try:
         audio.export(track.source, dst, _spec(req), on_progress, token)
     finally:
         rt.encode_slots.release()
-    cover = None
-    if req.include_cover and track.cover_source_path.exists():
-        cover = tags.prepare_cover(track.cover_source_path.read_bytes(), square=req.square_cover)
-    tags.write_tags(dst, req.fmt, req.meta, cover)
+    lyr = _lyrics_for(req, rt)
+    tags.write_tags(dst, req.fmt, req.meta, _cover_for(track, req, rt), lyr)
+    lrc = None
+    if lyr and lyr.synced and req.lyrics_mode == "lrc":
+        lrc = dst.with_suffix(".lrc")
+        lrc.write_text(
+            lyrics.lrc_document(lyr.synced, req.meta.title, req.meta.artist, req.meta.album, req.end - req.start),
+            encoding="utf-8",
+        )
+    kind = "synced" if lyr and lyr.synced else ("plain" if lyr else "none")
+    return kind, lrc
 
 
 def run_export(job: Job, rt: Runtime) -> None:
@@ -373,7 +415,7 @@ def run_export(job: Job, rt: Runtime) -> None:
             export.progress = value * 0.95
             job.publish(export.public())
 
-        _encode(track, req, dst, _Throttle(on_progress), export.token, rt)
+        export.lyrics, export.lrc = _encode(track, req, dst, _Throttle(on_progress), export.token, rt)
         export.file, export.status, export.progress = dst, "done", 1.0
         job.publish(export.public(), final=True)
     except Cancelled:
@@ -400,6 +442,7 @@ class BatchItem:
     progress: float = 0.0
     error: str | None = None
     file: Path | None = None
+    lrc: Path | None = None
 
     def public(self) -> dict[str, Any]:
         state: dict[str, Any] = {
@@ -411,6 +454,7 @@ class BatchItem:
         }
         if self.file and self.status == "done":
             state["size"] = self.file.stat().st_size
+            state["lrcName"] = self.lrc.name if self.lrc else None
         return state
 
 
@@ -451,7 +495,7 @@ def run_batch(job: Job, rt: Runtime) -> None:
             publish(0.0)
 
         try:
-            _encode(item.track, item.request, dst, on_progress, batch.token, rt)
+            _, item.lrc = _encode(item.track, item.request, dst, on_progress, batch.token, rt)
             item.file, item.status, item.progress = dst, "done", 1.0
         except Cancelled:
             item.status = "cancelled"
@@ -480,5 +524,7 @@ def build_zip(batch: Batch) -> Path:
     with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as zf:
         for item in done:
             zf.write(item.file, arcname=item.name)
+            if item.lrc and item.lrc.exists():
+                zf.write(item.lrc, arcname=item.lrc.name)
     tmp.replace(path)
     return path

@@ -8,6 +8,7 @@ import { SearchResults } from './components/SearchResults'
 import { SettingsDialog } from './components/SettingsDialog'
 import { TrackPane } from './components/TrackPane'
 import { UrlBar } from './components/UrlBar'
+import { useAutoLookup } from './hooks/useAutoLookup'
 import { useBatch } from './hooks/useBatch'
 import { useQueue } from './hooks/useQueue'
 import { useSearch } from './hooks/useSearch'
@@ -27,6 +28,7 @@ export default function App() {
   const [barReset, setBarReset] = useState(0)
   const search = useSearch()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const relookup = useAutoLookup(queue, settings)
 
   const count = queue.items.length
   const home = count === 0
@@ -220,6 +222,7 @@ export default function App() {
                       onSettings={updateSettings}
                       onBackdrop={onBackdrop}
                       onNotice={setNotice}
+                      onLookup={relookup}
                     />
                   </>
                 ) : (

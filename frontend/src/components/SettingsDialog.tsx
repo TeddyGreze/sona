@@ -8,6 +8,7 @@ import {
   getHealth,
   getUpdate,
   importCookies,
+  putMetadata,
   putSettings,
   restartAndWait,
   startUpdate,
@@ -22,9 +23,10 @@ import {
 import { sizeLabel } from './ExportPanel'
 import { AlertIcon, CheckIcon, CloseIcon } from './Icons'
 
-type Tab = 'accounts' | 'updates' | 'diagnostic'
+type Tab = 'accounts' | 'metadata' | 'updates' | 'diagnostic'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'accounts', label: 'Comptes' },
+  { id: 'metadata', label: 'Métadonnées' },
   { id: 'updates', label: 'Mises à jour' },
   { id: 'diagnostic', label: 'Diagnostic' },
 ]
@@ -86,6 +88,7 @@ export function SettingsDialog({ open, onClose, queueBusy, onRestarted }: Props)
           </header>
           <div className="settings-content" role="tabpanel">
             {tab === 'accounts' ? <Accounts /> : null}
+            {tab === 'metadata' ? <Metadata /> : null}
             {tab === 'updates' ? <Updates onRestarted={onRestarted} /> : null}
             {tab === 'diagnostic' ? <Diagnostic queueBusy={queueBusy} /> : null}
           </div>
@@ -222,6 +225,101 @@ function Accounts() {
         Stockés uniquement sur cet ordinateur{dataDir ? `, dans ${dataDir}` : ''}. Le contenu n’est jamais réaffiché.
       </p>
     </div>
+  )
+}
+
+/* ───────────── Métadonnées ───────────── */
+
+function Metadata() {
+  const [settings, setSettings] = useState<ServerSettings | null>(null)
+  const [key, setKey] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState<string | null>(null)
+
+  useEffect(() => {
+    getSettings().then(setSettings, (e: Error) => setError(e.message))
+  }, [])
+
+  const save = async (patch: Parameters<typeof putMetadata>[0], message?: string) => {
+    setError(null)
+    setSaved(null)
+    try {
+      setSettings(await putMetadata(patch))
+      if (message) setSaved(message)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  if (!settings) return <p className="settings-note">{error ?? 'Chargement…'}</p>
+  const m = settings.metadata
+
+  return (
+    <div className="settings-section">
+      <h3>Sources</h3>
+      <p className="settings-note">
+        Pour proposer le vrai titre, l’album, l’année et une pochette HD, l’outil envoie le titre et l’artiste aux
+        services cochés. Rien n’est appliqué sans votre accord.
+      </p>
+      <div className="toggles is-column">
+        <SwitchRow checked={m.itunes} onChange={(v) => save({ itunes: v })} label="Apple Music (iTunes)" hint="Tags complets et pochettes jusqu’à 1200 px." />
+        <SwitchRow checked={m.deezer} onChange={(v) => save({ deezer: v })} label="Deezer" hint="Deuxième avis, code ISRC." />
+        <SwitchRow checked={m.lrclib} onChange={(v) => save({ lrclib: v })} label="LRCLIB" hint="Paroles, synchronisées quand la version correspond." />
+      </div>
+
+      <h3>Empreinte audio (AcoustID)</h3>
+      <p className="settings-note">
+        Reconnaît un morceau à son son, même quand le titre de la vidéo ne dit rien. Demande une clé d’application
+        gratuite, à créer sur acoustid.org.
+      </p>
+      {m.acoustid.configured ? (
+        <div className="cookie-card">
+          <span className="cookie-text">
+            <strong>Clé enregistrée</strong>
+            <span>Se termine par {m.acoustid.hint.replace('…', '')}.</span>
+          </span>
+          <button type="button" className="button is-quiet is-small is-danger" onClick={() => save({ acoustidKey: '' }, 'Clé supprimée.')}>
+            Supprimer
+          </button>
+        </div>
+      ) : (
+        <form
+          className="match-search"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (key.trim()) void save({ acoustidKey: key.trim() }, 'Clé enregistrée.').then(() => setKey(''))
+          }}
+        >
+          <input
+            type="password"
+            autoComplete="off"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            placeholder="Clé d’application AcoustID"
+            aria-label="Clé d’application AcoustID"
+          />
+          <button type="submit" className="button is-secondary is-small" disabled={!key.trim()}>
+            Enregistrer
+          </button>
+        </form>
+      )}
+      {saved ? <Status ok message={saved} /> : null}
+      {error ? <Status ok={false} message={error} /> : null}
+      <p className="settings-footnote">La clé reste sur cet ordinateur et n’est jamais réaffichée en entier.</p>
+    </div>
+  )
+}
+
+function SwitchRow(p: { checked: boolean; onChange: (v: boolean) => void; label: string; hint: string }) {
+  return (
+    <label className="switch is-row">
+      <input type="checkbox" role="switch" checked={p.checked} onChange={(e) => p.onChange(e.target.checked)} />
+      <span className="switch-track" aria-hidden />
+      <span className="switch-text">
+        {p.label}
+        <span>{p.hint}</span>
+      </span>
+    </label>
   )
 }
 

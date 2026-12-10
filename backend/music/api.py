@@ -21,7 +21,7 @@ from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import doctor, extract, updater
+from . import audio, covers, doctor, extract, metadata, updater
 from .cache import Cache
 from .config import Settings
 from .jobs import JobStore
@@ -44,7 +44,7 @@ from .events import recent_errors
 from .search import SearchService
 from .titles import Meta
 from .userdata import UserData
-from .validation import InvalidInput, normalize_url
+from .validation import InvalidInput, normalize_url, validate_range
 
 STATIC_DIR = Path(__file__).parent / "static"
 _MEDIA_TYPES = {
@@ -60,32 +60,40 @@ class TrackBody(BaseModel):
     playlist: bool = False
 
 
-class ExportBody(BaseModel):
+class MetaFields(BaseModel):
+    title: str = Field("", max_length=300)
+    artist: str = Field("", max_length=300)
+    album: str = Field("", max_length=300)
+    year: str = Field("", pattern=r"^(\d{4})?$")
+    track: int | None = Field(None, ge=1, le=999)
+    trackTotal: int | None = Field(None, ge=1, le=999)
+    disc: int | None = Field(None, ge=1, le=99)
+    genre: str = Field("", max_length=100)
+    isrc: str = Field("", pattern=r"^([A-Za-z0-9]{12})?$")
+    coverUrl: str | None = Field(None, max_length=1000)
+
+
+class ExportBody(MetaFields):
     start: float
     end: float
     fadeIn: float = Field(0.0, ge=0, le=15)
     fadeOut: float = Field(0.0, ge=0, le=15)
     format: Literal["mp3", "m4a", "opus", "ogg", "flac", "wav"]
     quality: str = Field(pattern=r"^[a-z0-9]{1,16}$")
-    title: str = Field("", max_length=300)
-    artist: str = Field("", max_length=300)
-    album: str = Field("", max_length=300)
     squareCover: bool = True
     includeCover: bool = True
+    lyrics: Literal["off", "embed", "lrc"] = "off"
 
 
 FormatId = Literal["mp3", "m4a", "opus", "ogg", "flac", "wav"]
 
 
-class BatchItemBody(BaseModel):
+class BatchItemBody(MetaFields):
     trackId: str = Field(max_length=64)
     start: float
     end: float
     fadeIn: float = Field(0.0, ge=0, le=15)
     fadeOut: float = Field(0.0, ge=0, le=15)
-    title: str = Field("", max_length=300)
-    artist: str = Field("", max_length=300)
-    album: str = Field("", max_length=300)
 
 
 class BatchBody(BaseModel):
@@ -95,6 +103,21 @@ class BatchBody(BaseModel):
     squareCover: bool = True
     includeCover: bool = True
     numbered: bool = False
+    lyrics: Literal["off", "embed", "lrc"] = "off"
+
+
+class MetadataSettingsBody(BaseModel):
+    itunes: bool | None = None
+    deezer: bool | None = None
+    lrclib: bool | None = None
+    acoustidKey: str | None = Field(None, max_length=64)
+
+
+class FingerprintBody(BaseModel):
+    start: float
+    end: float
+    title: str = Field("", max_length=300)
+    artist: str = Field("", max_length=300)
 
 
 class CookieSettingsBody(BaseModel):
@@ -104,6 +127,7 @@ class CookieSettingsBody(BaseModel):
 
 class SettingsBody(BaseModel):
     cookies: CookieSettingsBody | None = None
+    metadata: MetadataSettingsBody | None = None
 
 
 class CookieFileBody(BaseModel):
@@ -112,6 +136,20 @@ class CookieFileBody(BaseModel):
 
 def _clean_text(value: str) -> str:
     return _CONTROL_RE.sub("", value).strip()
+
+
+def _meta(body: MetaFields) -> Meta:
+    return Meta(
+        _clean_text(body.title), _clean_text(body.artist), _clean_text(body.album),
+        year=body.year, track=body.track, track_total=body.trackTotal, disc=body.disc,
+        genre=_clean_text(body.genre), isrc=body.isrc.upper(),
+    )
+
+
+def _cover_url(body: MetaFields) -> str | None:
+    if body.coverUrl and not covers.is_allowed(body.coverUrl):
+        raise InvalidInput("Source de pochette non autorisée.")
+    return body.coverUrl or None
 
 
 def _safe_update(updates: updater.Updater) -> None:
@@ -265,6 +303,13 @@ def create_app(
         cfg = userdata.config()
         return {
             "cookies": {"mode": cfg.cookies_mode, "usage": cfg.cookies_usage, "file": userdata.cookies_summary()},
+            "metadata": {
+                "itunes": cfg.itunes,
+                "deezer": cfg.deezer,
+                "lrclib": cfg.lrclib,
+                # La clé n'est jamais renvoyée : seulement ses 4 derniers caractères.
+                "acoustid": {"configured": bool(cfg.acoustid_key), "hint": f"…{cfg.acoustid_key[-4:]}" if cfg.acoustid_key else ""},
+            },
         }
 
     @app.get("/api/settings")
@@ -279,6 +324,13 @@ def create_app(
                 changes["cookies_mode"] = body.cookies.mode
             if body.cookies.usage:
                 changes["cookies_usage"] = body.cookies.usage
+            if changes:
+                userdata.update(**changes)
+        if body.metadata:
+            m = body.metadata
+            changes = {k: v for k, v in (("itunes", m.itunes), ("deezer", m.deezer), ("lrclib", m.lrclib)) if v is not None}
+            if m.acoustidKey is not None:
+                changes["acoustid_key"] = m.acoustidKey.strip()
             if changes:
                 userdata.update(**changes)
         return settings_view()
@@ -372,9 +424,9 @@ def create_app(
         track = get_track(track_id)
         req = validate_export(track, ExportRequest(
             start=body.start, end=body.end, fmt=body.format, quality=body.quality,
-            fade_in=body.fadeIn, fade_out=body.fadeOut,
-            meta=Meta(_clean_text(body.title), _clean_text(body.artist), _clean_text(body.album)),
+            fade_in=body.fadeIn, fade_out=body.fadeOut, meta=_meta(body),
             include_cover=body.includeCover, square_cover=body.squareCover,
+            cover_url=_cover_url(body), lyrics_mode=body.lyrics,
         ))
         job = store.create("export")
         job.payload = Export(track=track, request=req, dir=track.dir / "exports" / job.id)
@@ -414,7 +466,7 @@ def create_app(
             if job is None or job.kind != "track":
                 raise InvalidInput("Une piste du lot a expiré : retirez-la ou réessayez-la.")
             track: Track = job.payload
-            meta = Meta(_clean_text(item.title), _clean_text(item.artist), _clean_text(item.album))
+            meta = _meta(item)
             label = meta.title or "sans titre"
             if track.status != "ready" or not track.probe:
                 raise InvalidInput(f"« {label} » n'est pas encore prête.")
@@ -423,6 +475,7 @@ def create_app(
                 start=item.start, end=item.end, fmt=body.format, quality=quality, meta=meta,
                 fade_in=item.fadeIn, fade_out=item.fadeOut,
                 include_cover=body.includeCover, square_cover=body.squareCover,
+                cover_url=_cover_url(item), lyrics_mode=body.lyrics,
             )
             try:
                 validate_export(track, req)
@@ -443,6 +496,64 @@ def create_app(
         )
         threading.Thread(target=run_batch, args=(job, rt), daemon=True).start()
         return {"id": job.id}
+
+    def lrc_response(path: Path | None) -> FileResponse:
+        if not path or not path.exists():
+            raise HTTPException(404, "Pas de paroles synchronisées pour ce fichier.")
+        return FileResponse(path, filename=path.name, media_type="text/plain; charset=utf-8", content_disposition_type="attachment")
+
+    @app.get("/api/exports/{export_id}/lrc")
+    async def export_lrc(export_id: str) -> FileResponse:
+        return lrc_response(get_export(export_id).lrc)
+
+    @app.get("/api/batches/{batch_id}/files/{index}/lrc")
+    async def batch_lrc(batch_id: str, index: int) -> FileResponse:
+        batch = get_batch(batch_id)
+        if not 0 <= index < len(batch.items):
+            raise HTTPException(404, "Fichier inconnu.")
+        return lrc_response(batch.items[index].lrc)
+
+    @app.get("/api/tracks/{track_id}/matches")
+    async def track_matches(
+        track_id: str, title: str = "", artist: str = "", q: str = "", start: float = 0, end: float = 0
+    ) -> dict:
+        track = get_track(track_id)
+        cfg = userdata.config()
+        sources = tuple(s for s, on in (("itunes", cfg.itunes), ("deezer", cfg.deezer)) if on)
+        duration = (end - start) if end > start else (track.probe.duration if track.probe else None)
+        query = _clean_text(q)[:200] or None
+        found = await asyncio.to_thread(
+            metadata.find_matches, rt.http, _clean_text(title)[:300], _clean_text(artist)[:300], duration, sources, query
+        )
+        return {"candidates": [c.public() for c in found]}
+
+    @app.post("/api/tracks/{track_id}/fingerprint")
+    async def track_fingerprint(track_id: str, body: FingerprintBody) -> dict:
+        track = get_track(track_id)
+        key = userdata.config().acoustid_key
+        if not key:
+            raise HTTPException(409, "Ajoutez une clé AcoustID dans les réglages (Métadonnées) pour utiliser l'empreinte audio.")
+        if not track.source or not track.probe:
+            raise HTTPException(409, "La piste n'est pas encore prête.")
+        start, end = validate_range(body.start, body.end, track.probe.duration)
+        fp, used = await asyncio.to_thread(audio.fingerprint, track.source, start, end)
+        try:
+            found = await asyncio.to_thread(
+                metadata.acoustid_matches, rt.http, fp, used, key, _clean_text(body.title), _clean_text(body.artist)
+            )
+        except metadata.LookupFailed as exc:
+            raise HTTPException(502, str(exc)) from exc
+        return {"candidates": [c.public() for c in found]}
+
+    @app.get("/api/covers")
+    async def cover_proxy(url: str) -> Response:
+        try:
+            data = await asyncio.to_thread(rt.covers.get, url)
+        except covers.CoverRefused as exc:
+            raise InvalidInput(str(exc)) from exc
+        if not data:
+            raise HTTPException(404, "Pochette introuvable.")
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.get("/api/batches/{batch_id}/events")
     async def batch_events(batch_id: str) -> StreamingResponse:

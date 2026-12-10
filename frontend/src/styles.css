@@ -2315,6 +2315,302 @@ input:focus-visible + .check-box {
   }
 }
 
+/* ───────────────────────── Correspondances ───────────────────────── */
+.match-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  margin-left: -8px;
+  padding: 6px 6px 6px 8px;
+  border-radius: 12px;
+  background: var(--fill);
+  max-width: 100%;
+}
+
+.match-pill.is-applied {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.match-thumb {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--fill-2);
+}
+
+.match-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.match-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.match-text strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.match-text.is-muted {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.spinner.is-small {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
+}
+
+.match-dialog {
+  width: min(640px, calc(100% - 24px));
+}
+
+.match-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 18px 6px 28px;
+}
+
+.match-header h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.match-search {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.match-search input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: var(--fill);
+  outline: 0;
+}
+
+.match-search input:focus {
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
+.match-fingerprint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 8px;
+}
+
+.candidates {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.candidate {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.candidate input {
+  position: absolute;
+  opacity: 0;
+}
+
+.candidate:hover {
+  background: var(--fill);
+}
+
+.candidate.is-selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.candidate:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+}
+
+.candidate-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.candidate-text strong,
+.candidate-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.candidate-text strong {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.candidate-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--fill);
+  color: var(--text-2);
+}
+
+.candidate-badge.is-sure {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
+
+.diff {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 18px;
+  align-items: start;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 0.5px solid var(--hairline);
+}
+
+.diff-covers {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-3);
+}
+
+.diff-cover {
+  width: 72px;
+  height: 72px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--fill);
+}
+
+.diff-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.diff-table th {
+  width: 70px;
+  padding: 4px 8px 4px 0;
+  text-align: left;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.diff-table td {
+  padding: 4px 8px 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.diff-before {
+  color: var(--text-3);
+}
+
+.diff-table tr.is-changed .diff-before {
+  text-decoration: line-through;
+}
+
+.diff-table tr.is-changed .diff-after {
+  font-weight: 600;
+}
+
+.qrow-info {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.qrow-info.is-applied {
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  color: var(--success);
+}
+
+.batch-match {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.toggles.is-column {
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.switch.is-row {
+  align-items: flex-start;
+}
+
+.switch-text {
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+}
+
+.switch-text span {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+@media (max-width: 640px) {
+  .diff {
+    grid-template-columns: 1fr;
+  }
+
+  .match-pill {
+    flex-wrap: wrap;
+  }
+}
+
 /* ───────────────────────── Error ───────────────────────── */
 .error-card {
   display: flex;

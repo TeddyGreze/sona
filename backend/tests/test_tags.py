@@ -93,3 +93,47 @@ def test_write_tags_replaces_previous_tags(encoded):
     tags.write_tags(path, fmt, META, None)
     tags.write_tags(path, fmt, Meta(title="New", artist="A"), None)
     assert read_back(fmt, path) == ("New", "A", "", False)
+
+
+from music.lyrics import Lyrics
+
+FULL = Meta(title="Thriller", artist="Michael Jackson", album="Thriller", year="1982", track=4, track_total=9,
+            disc=1, genre="Pop", isrc="USSM19902989")
+SYNCED = "[00:01.00] It's close to midnight\n[00:02.50] Something evil"
+PLAIN = "It's close to midnight\nSomething evil"
+
+
+def test_full_meta_and_lyrics_every_format(encoded):
+    fmt, path = encoded
+    tags.write_tags(path, fmt, FULL, None, Lyrics(plain=PLAIN, synced=SYNCED))
+    f = mutagen.File(path)
+    if fmt in ("mp3", "wav"):
+        t = ID3(path) if fmt == "mp3" else f.tags
+        assert (str(t["TDRC"]), str(t["TRCK"]), str(t["TPOS"]), str(t["TCON"]), str(t["TSRC"])) == ("1982", "4/9", "1", "Pop", "USSM19902989")
+        uslt = t.getall("USLT")[0].text
+        assert uslt == PLAIN and "[" not in uslt
+        sylt = t.getall("SYLT")[0]
+        assert sylt.format == 2 and sylt.text == [("It's close to midnight", 1000), ("Something evil", 2500)]
+    elif fmt == "m4a":
+        t = MP4(path).tags
+        assert t["\xa9day"] == ["1982"] and t["trkn"] == [(4, 9)] and t["disk"] == [(1, 0)] and t["\xa9gen"] == ["Pop"]
+        assert t["\xa9lyr"] == [PLAIN]
+        assert "[" not in t["\xa9lyr"][0]  # Apple Music afficherait les horodatages en texte brut
+    else:
+        assert (f["date"][0], f["tracknumber"][0], f["tracktotal"][0], f["discnumber"][0], f["genre"][0], f["isrc"][0]) == (
+            "1982", "4", "9", "1", "Pop", "USSM19902989")
+        assert f["lyrics"][0].startswith("[00:01.00]")
+        assert f["unsyncedlyrics"][0] == PLAIN
+
+
+def test_plain_lyrics_only(encoded):
+    fmt, path = encoded
+    tags.write_tags(path, fmt, FULL, None, Lyrics(plain=PLAIN, synced=None))
+    f = mutagen.File(path)
+    if fmt in ("mp3", "wav"):
+        t = ID3(path) if fmt == "mp3" else f.tags
+        assert t.getall("USLT")[0].text == PLAIN and not t.getall("SYLT")
+    elif fmt == "m4a":
+        assert MP4(path).tags["\xa9lyr"] == [PLAIN]
+    else:
+        assert f["lyrics"][0] == PLAIN

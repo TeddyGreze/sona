@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { audioUrl, coverUrl } from '../api'
+import { coverProxyUrl, effectiveCover, exportCoverUrl } from '../lib/match'
 import { useAccent } from '../hooks/useAccent'
 import { useHotkeys } from '../hooks/useHotkeys'
 import { usePlayer } from '../hooks/usePlayer'
@@ -27,12 +28,14 @@ type Props = {
   onOpenPlaylist: (url: string) => void
   onBackdrop: (src: string | null) => void
   footer: (ctx: { selection: Selection; meta: Meta; duration: number }) => ReactNode
+  /** Sous le titre (pastille de correspondance). */
+  headerExtra?: (ctx: { selection: Selection; meta: Meta; cover: string | null }) => ReactNode
 }
 
 const LISTEN_S = 4
 const EASE = [0.32, 0.72, 0, 1] as const
 
-export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, onOpenPlaylist, onBackdrop, footer }: Props) {
+export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, onOpenPlaylist, onBackdrop, footer, headerExtra }: Props) {
   const ready = state.status === 'ready'
   const duration = (ready ? state.duration : 0) ?? 0
   const range = edits.range ?? defaultRange ?? { start: 0, end: duration }
@@ -41,8 +44,10 @@ export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, o
   const [loop, setLoop] = useState(false)
   const setRange = (r: Range) => onEdits({ range: r })
 
-  const cover = ready && state.hasCover ? coverUrl(id) : (state.preview?.thumbnail ?? state.thumbnail ?? null)
-  useAccent(ready && state.hasCover ? coverUrl(id) : null)
+  // Pochette HD d'une correspondance appliquée, sinon celle de la source : même image à l'écran et à l'export.
+  const cover = effectiveCover(id || null, edits, ready && !!state.hasCover, state.preview?.thumbnail ?? state.thumbnail ?? null)
+  const hd = exportCoverUrl(edits)
+  useAccent(hd ? coverProxyUrl(hd) : ready && state.hasCover ? coverUrl(id) : null)
   useEffect(() => onBackdrop(cover), [cover, onBackdrop])
 
   const bounds = useMemo(() => ({ ...range, fadeIn, fadeOut, loop }), [range.start, range.end, fadeIn, fadeOut, loop]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -91,7 +96,7 @@ export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, o
     <div className="editor">
       <TrackHeader
         cover={cover}
-        square={square}
+        square={square || !!hd}
         meta={meta}
         fallback={state.preview}
         editable={!!state.meta}
@@ -102,7 +107,9 @@ export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, o
         webpageUrl={state.webpageUrl}
         playlistUrl={state.playlistUrl}
         onOpenPlaylist={onOpenPlaylist}
-      />
+      >
+        {ready && headerExtra ? headerExtra({ selection: { ...range, fadeIn, fadeOut }, meta, cover }) : null}
+      </TrackHeader>
 
       <AnimatePresence mode="wait" initial={false}>
         {!ready ? (

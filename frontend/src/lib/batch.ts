@@ -1,6 +1,7 @@
 import type { BatchBody } from '../api'
 import type { ExportSettings } from '../hooks/useSettings'
 import type { FormatId, Quality } from '../types'
+import { exportCoverUrl } from './match'
 import { effectiveMeta, effectiveRange, type QueueItem } from './queue'
 
 const ORIGINAL = 'original'
@@ -42,13 +43,21 @@ export function buildBatch(items: QueueItem[], settings: ExportSettings) {
   const body: BatchBody = {
     items: readyItems.map((i) => {
       const range = effectiveRange(i, settings.autoTrim, true)!
-      return { trackId: i.trackId!, ...range, fadeIn: i.edits.fadeIn, fadeOut: i.edits.fadeOut, ...effectiveMeta(i) }
+      return {
+        trackId: i.trackId!,
+        ...range,
+        fadeIn: i.edits.fadeIn,
+        fadeOut: i.edits.fadeOut,
+        ...effectiveMeta(i),
+        coverUrl: exportCoverUrl(i.edits),
+      }
     }),
     format: settings.format,
     quality: settings.quality[settings.format] ?? defaultId,
     squareCover: settings.square,
     includeCover: settings.includeCover,
     numbered: settings.numbered,
+    lyrics: settings.lyrics,
   }
   return { body, uids: readyItems.map((i) => i.uid), pending, failed }
 }

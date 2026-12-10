@@ -11,6 +11,12 @@ class Meta:
     title: str = ""
     artist: str = ""
     album: str = ""
+    year: str = ""
+    track: int | None = None
+    track_total: int | None = None
+    disc: int | None = None
+    genre: str = ""
+    isrc: str = ""
 
 
 # Mots qui, seuls ou combinés dans des parenthèses/crochets, signalent du bruit.

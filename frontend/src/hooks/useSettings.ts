@@ -10,7 +10,11 @@ export type ExportSettings = {
   square: boolean
   autoTrim: AutoTrim
   numbered: boolean
+  /** Paroles LRCLIB : aucune, intégrées, ou intégrées + fichier .lrc. */
+  lyrics: LyricsMode
 }
+
+export type LyricsMode = 'off' | 'embed' | 'lrc'
 
 const KEY = 'musique.settings'
 const DEFAULTS: ExportSettings = {
@@ -20,6 +24,7 @@ const DEFAULTS: ExportSettings = {
   square: true,
   autoTrim: 'none',
   numbered: false,
+  lyrics: 'embed',
 }
 
 function load(): ExportSettings {

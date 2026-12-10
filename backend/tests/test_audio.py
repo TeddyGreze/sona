@@ -145,3 +145,14 @@ def test_peaks_rate_bounds_memory_for_long_tracks():
     assert audio.peaks_rate(4 * 3600) * 4 * 3600 <= 8_000_000
     assert audio.peaks_rate(4 * 3600) >= 400
     assert audio.peaks_rate(0) == 8000
+
+
+def test_fingerprint_of_selection(opus_source):
+    fp, used = audio.fingerprint(opus_source, start=2.0, end=12.0)
+    assert fp and fp.strip() == fp and len(fp) > 10
+    assert used == pytest.approx(10.0)
+
+
+def test_fingerprint_caps_length(opus_source):
+    _, used = audio.fingerprint(opus_source, start=0, end=12.0, max_length=5)
+    assert used == 5

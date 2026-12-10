@@ -1,4 +1,39 @@
-export type Meta = { title: string; artist: string; album: string }
+export type Meta = {
+  title: string
+  artist: string
+  album: string
+  year?: string
+  track?: number | null
+  trackTotal?: number | null
+  disc?: number | null
+  genre?: string
+  isrc?: string
+}
+
+export type Candidate = {
+  source: 'itunes' | 'deezer' | 'musicbrainz'
+  sourceLabel: string
+  id: string
+  title: string
+  artist: string
+  album: string
+  year: string
+  track: number | null
+  trackTotal: number | null
+  disc: number | null
+  genre: string
+  isrc: string
+  duration: number | null
+  cover: string | null
+  score: number
+  confidence: 'sure' | 'likely' | 'weak'
+}
+
+export type Lookup = {
+  status: 'loading' | 'done' | 'error'
+  candidates: Candidate[]
+  error?: string
+}
 
 export type SuggestionKind = 'sponsorblock' | 'music' | 'silence' | 'chapter'
 export type Suggestion = { kind: SuggestionKind; label: string; start: number; end: number }
@@ -65,6 +100,8 @@ export type ExportState = {
   error: string | null
   filename?: string
   size?: number
+  lyrics?: 'synced' | 'plain' | 'none'
+  lrc?: boolean
 }
 
 export type BatchItemState = {
@@ -74,6 +111,7 @@ export type BatchItemState = {
   error: string | null
   filename: string
   size?: number
+  lrcName?: string | null
 }
 
 export type BatchState = {

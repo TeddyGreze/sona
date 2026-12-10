@@ -1,11 +1,13 @@
 import { useCallback } from 'react'
 import type { ExportSettings } from '../hooks/useSettings'
 import type { Queue } from '../hooks/useQueue'
+import { applyMatch, exportCoverUrl, revertMatch } from '../lib/match'
 import { autoRange, type QueueItem } from '../lib/queue'
 import { canonicalKey } from '../lib/urls'
 import type { TrackState } from '../types'
 import { ErrorCard } from './ErrorCard'
 import { ExportPanel } from './ExportPanel'
+import { MatchPill } from './MatchPanel'
 import { PlaylistPicker } from './PlaylistPicker'
 import { TrackEditor } from './TrackEditor'
 
@@ -17,12 +19,14 @@ type Props = {
   onSettings: (patch: Partial<ExportSettings>) => void
   onBackdrop: (src: string | null) => void
   onNotice: (message: string) => void
+  /** Relance la recherche de correspondances de cette piste. */
+  onLookup: (uid: string) => void
 }
 
 const WAITING: TrackState = { status: 'queued', progress: 0, error: null, preview: null }
 
 /** Ce qu'on affiche pour un élément de la file : éditeur, choix dans une playlist ou erreur. */
-export function TrackPane({ item, queue, queueMode, settings, onSettings, onBackdrop, onNotice }: Props) {
+export function TrackPane({ item, queue, queueMode, settings, onSettings, onBackdrop, onNotice, onLookup }: Props) {
   const state = item.state ?? WAITING
   const keys = new Set(queue.items.map((i) => i.key))
   const inQueue = (url: string) => keys.has(canonicalKey(url))
@@ -67,6 +71,19 @@ export function TrackPane({ item, queue, queueMode, settings, onSettings, onBack
         if (!added) onNotice('Cette playlist est déjà dans la file.')
       }}
       onBackdrop={onBackdrop}
+      headerExtra={({ selection, meta, cover }) => (
+        <MatchPill
+          trackId={item.trackId ?? ''}
+          lookup={item.lookup}
+          applied={item.edits.match}
+          meta={meta}
+          currentCover={cover}
+          selection={selection}
+          onApply={(c) => queue.setEdits(item.uid, applyMatch(item.edits, c))}
+          onRevert={() => queue.setEdits(item.uid, revertMatch(item.edits))}
+          onRetry={() => onLookup(item.uid)}
+        />
+      )}
       footer={({ selection, meta, duration }) => (
         <ExportPanel
           trackId={item.trackId ?? ''}
@@ -76,6 +93,7 @@ export function TrackPane({ item, queue, queueMode, settings, onSettings, onBack
           selection={selection}
           meta={meta}
           hasCover={!!state.hasCover}
+          coverUrl={exportCoverUrl(item.edits)}
           settings={settings}
           onSettings={onSettings}
           compact={queueMode}
