@@ -26,6 +26,20 @@ export function Waveform({ peaks, duration, start, end, fadeIn, fadeOut, time, o
   const [width, setWidth] = useState(0)
   const [hover, setHover] = useState<number | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
+  // La couleur d'accent change quand la pochette change (correspondance appliquée ou annulée) :
+  // le canvas doit alors se redessiner, il ne suit pas les variables CSS tout seul.
+  const [accentVersion, setAccentVersion] = useState(0)
+  useEffect(() => {
+    const observer = new MutationObserver(() => setAccentVersion((v) => v + 1))
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+    const scheme = window.matchMedia('(prefers-color-scheme: dark)')
+    const onScheme = () => setAccentVersion((v) => v + 1)
+    scheme.addEventListener('change', onScheme)
+    return () => {
+      observer.disconnect()
+      scheme.removeEventListener('change', onScheme)
+    }
+  }, [])
 
   useLayoutEffect(() => {
     const el = wrapRef.current
@@ -78,7 +92,7 @@ export function Waveform({ peaks, duration, start, end, fadeIn, fadeOut, time, o
       ctx.fill()
     })
     ctx.globalAlpha = 1
-  }, [bars, width, duration, start, end, fadeIn, fadeOut, time])
+  }, [bars, width, duration, start, end, fadeIn, fadeOut, time, accentVersion])
 
   const timeAt = (clientX: number) => {
     const rect = wrapRef.current!.getBoundingClientRect()

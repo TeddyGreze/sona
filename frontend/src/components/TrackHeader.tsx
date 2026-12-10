@@ -79,8 +79,8 @@ export function TrackHeader(p: Props) {
             </button>
           ) : null}
         </p>
-        {p.children}
       </div>
+      {p.children ? <div className="track-extra">{p.children}</div> : null}
     </header>
   )
 }

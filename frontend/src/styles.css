@@ -506,9 +506,19 @@ kbd {
 
 /* ───────────────────────── Header ───────────────────────── */
 .track-header {
-  display: flex;
-  gap: 22px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 22px;
   align-items: center;
+}
+
+.track-header .cover {
+  grid-row: span 2;
+}
+
+.track-extra {
+  grid-column: 2;
+  align-self: start;
 }
 
 .cover {
@@ -2320,7 +2330,7 @@ input:focus-visible + .check-box {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 12px;
+  margin-top: 10px;
   margin-left: -8px;
   padding: 6px 6px 6px 8px;
   border-radius: 12px;
@@ -2608,6 +2618,11 @@ input:focus-visible + .check-box {
 
   .match-pill {
     flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .match-text {
+    flex-basis: calc(100% - 50px);
   }
 }
 
@@ -2667,7 +2682,19 @@ input:focus-visible + .check-box {
 
   .track-header {
     align-items: flex-start;
-    gap: 14px;
+    column-gap: 14px;
+  }
+
+  .track-header .cover {
+    grid-row: auto;
+  }
+
+  .track-extra {
+    grid-column: 1 / -1;
+  }
+
+  .match-pill {
+    margin-left: 0;
   }
 
   .cover {
