@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { createExport, exportFileUrl, exportLrcUrl, watchExport, type ExportBody } from '../api'
 import type { ExportSettings, LyricsMode } from '../hooks/useSettings'
 import { triggerDownload } from '../lib/download'
-import { effectiveQuality, exportNotes } from '../lib/quality'
-import type { ExportState, FormatOption, Meta, SourceInfo } from '../types'
+import { effectiveQuality, exportNotes, type Loudness } from '../lib/quality'
+import type { ExportState, FormatOption, LoudnessResult, Meta, SourceInfo } from '../types'
 import { AlertIcon, CheckIcon, DownloadIcon } from './Icons'
 
 type Props = {
@@ -37,15 +37,16 @@ export function ExportPanel(p: Props) {
   const format = p.formats.find((f) => f.id === settings.format) ?? p.formats[0]
   const fades = p.selection.fadeIn > 0 || p.selection.fadeOut > 0
   const requested = settings.quality[format.id] ?? format.default
-  const quality = effectiveQuality(format, requested, fades)
+  const reencode = fades || settings.loudness === 'normalize'
+  const quality = effectiveQuality(format, requested, reencode)
   const qualityLabel = format.qualities.find((q) => q.id === quality)?.label ?? quality
   const trimmed = p.selection.start > 0.01 || p.selection.end < p.duration - 0.01
-  const notes = exportNotes({ format, quality, source: p.source, trimmed, fades })
+  const notes = exportNotes({ format, quality, source: p.source, trimmed, fades, loudness: settings.loudness })
   const hasAnyCover = p.hasCover || !!p.coverUrl
   const includeCover = settings.includeCover && hasAnyCover
 
   // Tout changement de réglage rend le fichier précédent obsolète.
-  const signature = JSON.stringify([p.selection, p.meta, format.id, quality, includeCover, settings.square, p.coverUrl, settings.lyrics])
+  const signature = JSON.stringify([p.selection, p.meta, format.id, quality, includeCover, settings.square, p.coverUrl, settings.lyrics, settings.loudness])
   const lastSignature = useRef(signature)
   useEffect(() => {
     if (signature !== lastSignature.current) {
@@ -70,6 +71,7 @@ export function ExportPanel(p: Props) {
       includeCover,
       coverUrl: p.coverUrl,
       lyrics: settings.lyrics,
+      loudness: settings.loudness,
     }
     try {
       const { id } = await createExport(p.trackId, body)
@@ -107,6 +109,7 @@ export function ExportPanel(p: Props) {
             <span>
               {job.state.size ? sizeLabel(job.state.size) : ''} dans vos téléchargements
               {job.state.lyrics === 'synced' ? ', paroles synchronisées incluses' : job.state.lyrics === 'plain' ? ', paroles incluses' : ''}
+              {loudnessLabel(job.state.loudness)}
             </span>
           </span>
           {job.state.lrc ? (
@@ -157,7 +160,8 @@ export function ExportPanel(p: Props) {
             {shortFormatLabel(format)}, {qualityLabel}
           </strong>
           {includeCover ? (p.coverUrl ? ', pochette HD' : settings.square ? ', pochette carrée' : ', pochette') : ''}
-          {settings.lyrics !== 'off' ? (settings.lyrics === 'lrc' ? ', paroles et .lrc' : ', paroles') : ''}.
+          {settings.lyrics !== 'off' ? (settings.lyrics === 'lrc' ? ', paroles et .lrc' : ', paroles') : ''}
+          {settings.loudness === 'normalize' ? ', normalisé à -14 LUFS' : settings.loudness === 'replaygain' ? ', tags de volume' : ''}.
         </p>
         {action}
       </section>
@@ -203,7 +207,7 @@ export function ExportPanel(p: Props) {
               onChange={(e) => p.onSettings({ quality: { ...settings.quality, [format.id]: e.target.value } })}
             >
               {format.qualities.map((q) => (
-                <option key={q.id} value={q.id} disabled={q.id === 'original' && fades}>
+                <option key={q.id} value={q.id} disabled={q.id === 'original' && reencode}>
                   {q.label}
                 </option>
               ))}
@@ -241,9 +245,36 @@ export function ExportPanel(p: Props) {
         )}
       </div>
       <LyricsSelect value={settings.lyrics} onChange={(lyrics) => p.onSettings({ lyrics })} />
+      <LoudnessSelect value={settings.loudness} onChange={(loudness) => p.onSettings({ loudness })} />
 
       {action}
     </section>
+  )
+}
+
+/** Résultat du volume homogène, en une courte proposition (ou l'explication d'un repli). */
+export function loudnessLabel(info: LoudnessResult | null | undefined): string {
+  if (!info) return ''
+  const fr = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })
+  if (!info.applied) return `. ${info.note ?? 'Volume laissé tel quel.'}`
+  if (info.mode === 'normalize') return `, volume normalisé${info.lufs !== undefined ? ` (${fr(info.lufs)} LUFS)` : ''}${info.note ? `. ${info.note}` : ''}`
+  return `, ReplayGain ${info.gainDb !== undefined ? `${info.gainDb > 0 ? '+' : ''}${fr(info.gainDb)} dB` : ''}`
+}
+
+export function LoudnessSelect({ value, onChange }: { value: Loudness; onChange: (v: Loudness) => void }) {
+  return (
+    <div className="field is-inline">
+      <label className="field-label" htmlFor="loudness-mode">
+        Volume homogène
+      </label>
+      <div className="select is-small">
+        <select id="loudness-mode" value={value} onChange={(e) => onChange(e.target.value as Loudness)}>
+          <option value="off">Non</option>
+          <option value="replaygain">Tags de volume (sans ré-encodage)</option>
+          <option value="normalize">Normaliser à -14 LUFS</option>
+        </select>
+      </div>
+    </div>
   )
 }
 

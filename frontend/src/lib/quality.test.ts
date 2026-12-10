@@ -54,3 +54,20 @@ describe('exportNotes', () => {
     expect(notes.join(' ')).toMatch(/fondus/)
   })
 })
+
+describe('volume homogène', () => {
+  const m4a: FormatOption = { ...mp3, id: 'm4a', label: 'M4A', ext: 'm4a', default: '256', qualities: [{ id: '256', label: '256 kb/s' }] }
+  const wav: FormatOption = { ...flac, id: 'wav', label: 'WAV', ext: 'wav', note: '' }
+  const base = { source, trimmed: false, fades: false }
+  it('la normalisation retire « Original » et le dit', () => {
+    expect(effectiveQuality(opus, 'original', true)).toBe('160')
+    const notes = exportNotes({ ...base, format: opus, quality: '160', loudness: 'normalize' })
+    expect(notes.join(' ')).toMatch(/-14 LUFS/)
+    expect(notes.join(' ')).toMatch(/ré-encodage/)
+  })
+  it('ReplayGain annonce Sound Check en MP3 et M4A, R128 en Opus, rien en WAV', () => {
+    expect(exportNotes({ ...base, format: m4a, quality: '256', loudness: 'replaygain' }).join(' ')).toMatch(/Sound Check/)
+    expect(exportNotes({ ...base, format: opus, quality: 'original', loudness: 'replaygain' }).join(' ')).toMatch(/R128/)
+    expect(exportNotes({ ...base, format: wav, quality: 'lossless', loudness: 'replaygain' }).join(' ')).toMatch(/WAV/)
+  })
+})

@@ -7,14 +7,14 @@ import io
 from pathlib import Path
 
 from mutagen.flac import FLAC, Picture
-from mutagen.id3 import APIC, ID3, SYLT, TALB, TCON, TDRC, TIT2, TPE1, TPOS, TRCK, TSRC, USLT, ID3NoHeaderError
-from mutagen.mp4 import MP4FreeForm
-from mutagen.mp4 import MP4, MP4Cover
+from mutagen.id3 import APIC, COMM, ID3, SYLT, TALB, TCON, TDRC, TIT2, TPE1, TPOS, TRCK, TSRC, TXXX, USLT, ID3NoHeaderError
+from mutagen.mp4 import MP4, AtomDataType, MP4Cover, MP4FreeForm
 from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
 from mutagen.wave import WAVE
 from PIL import Image, UnidentifiedImageError
 
+from . import loudness
 from .lyrics import Lyrics, parse_lrc
 from .titles import Meta
 
@@ -178,3 +178,48 @@ def write_tags(path: Path, fmt: str, meta: Meta, cover: bytes | None, lyrics: Ly
         ogg.save()
     else:
         raise ValueError(f"format inconnu : {fmt}")
+
+
+def write_loudness(path: Path, fmt: str, measure: "loudness.Measure") -> bool:
+    """Tags de volume homogène, sans toucher à l'audio. Renvoie False si le format n'en porte pas (WAV)."""
+    gain = loudness.replaygain_gain(measure.integrated)
+    rg_gain, rg_peak = loudness.format_gain(gain), loudness.format_peak(measure.true_peak)
+    if fmt == "mp3":
+        id3 = ID3(path)
+        for desc in ("REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK"):
+            id3.delall(f"TXXX:{desc}")
+        id3.delall("COMM:iTunNORM:eng")
+        id3.add(TXXX(encoding=3, desc="REPLAYGAIN_TRACK_GAIN", text=rg_gain))
+        id3.add(TXXX(encoding=3, desc="REPLAYGAIN_TRACK_PEAK", text=rg_peak))
+        # Sound Check (Apple Music, iPhone) : COMM « iTunNORM », langue « eng », texte latin-1.
+        id3.add(COMM(encoding=0, lang="eng", desc="iTunNORM", text=loudness.itunnorm(gain, measure.true_peak)))
+        id3.save(path, v2_version=3)
+        return True
+    if fmt == "m4a":
+        mp4 = MP4(path)
+        if mp4.tags is None:
+            mp4.add_tags()
+        for key, value in (
+            ("iTunNORM", loudness.itunnorm(gain, measure.true_peak)),
+            ("replaygain_track_gain", rg_gain),
+            ("replaygain_track_peak", rg_peak),
+        ):
+            mp4.tags[f"----:com.apple.iTunes:{key}"] = [MP4FreeForm(value.encode(), dataformat=AtomDataType.UTF8)]
+        mp4.save()
+        return True
+    if fmt == "opus":
+        ogg = OggOpus(path)
+        # RFC 7845 : R128_TRACK_GAIN (référence -23 LUFS) ; les REPLAYGAIN_* n'ont pas cours en Opus.
+        for key in ("REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK"):
+            if key in ogg:
+                del ogg[key]
+        ogg["R128_TRACK_GAIN"] = str(loudness.r128_gain(measure.integrated))
+        ogg.save()
+        return True
+    if fmt in ("flac", "ogg"):
+        f = FLAC(path) if fmt == "flac" else OggVorbis(path)
+        f["REPLAYGAIN_TRACK_GAIN"] = rg_gain
+        f["REPLAYGAIN_TRACK_PEAK"] = rg_peak
+        f.save()
+        return True
+    return False  # WAV : presque aucun lecteur ne lit ces tags dans un WAV

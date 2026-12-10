@@ -58,6 +58,7 @@ export function buildBatch(items: QueueItem[], settings: ExportSettings) {
     includeCover: settings.includeCover,
     numbered: settings.numbered,
     lyrics: settings.lyrics,
+    loudness: settings.loudness,
   }
   return { body, uids: readyItems.map((i) => i.uid), pending, failed }
 }

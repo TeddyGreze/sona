@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { Loudness } from '../lib/quality'
 import type { AutoTrim } from '../lib/queue'
 import type { FormatId } from '../types'
 
@@ -12,6 +13,8 @@ export type ExportSettings = {
   numbered: boolean
   /** Paroles LRCLIB : aucune, intégrées, ou intégrées + fichier .lrc. */
   lyrics: LyricsMode
+  /** Volume homogène : rien, tags (sans ré-encodage) ou normalisation à -14 LUFS. */
+  loudness: Loudness
 }
 
 export type LyricsMode = 'off' | 'embed' | 'lrc'
@@ -25,6 +28,7 @@ const DEFAULTS: ExportSettings = {
   autoTrim: 'none',
   numbered: false,
   lyrics: 'embed',
+  loudness: 'off',
 }
 
 function load(): ExportSettings {

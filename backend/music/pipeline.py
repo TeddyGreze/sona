@@ -13,11 +13,11 @@ import threading
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from . import audio, extract, formats, lyrics, metadata, smart, tags
+from . import audio, extract, formats, loudness, lyrics, metadata, smart, tags
 from .cancel import CancelToken, Cancelled
 from .covers import CoverStore
 from .config import Settings
@@ -290,6 +290,7 @@ class ExportRequest:
     square_cover: bool = True
     cover_url: str | None = None   # pochette HD d'une correspondance appliquée
     lyrics_mode: str = "off"       # off | embed | lrc
+    loudness: str = "off"          # off | replaygain | normalize
 
 
 @dataclass
@@ -303,17 +304,22 @@ class Export:
     error: str | None = None
     lyrics: str = "none"           # synced | plain | none
     lrc: Path | None = None
+    loudness: dict[str, Any] | None = None
     token: CancelToken = field(default_factory=CancelToken, repr=False)
 
     def public(self) -> dict[str, Any]:
         state: dict[str, Any] = {"status": self.status, "progress": round(self.progress, 3), "error": self.error}
         if self.file and self.status == "done":
-            state.update(filename=self.file.name, size=self.file.stat().st_size, lyrics=self.lyrics, lrc=bool(self.lrc))
+            state.update(
+                filename=self.file.name, size=self.file.stat().st_size, lyrics=self.lyrics, lrc=bool(self.lrc),
+                loudness=self.loudness,
+            )
         return state
 
 
 def resolve_quality(fmt: str, requested: str, codec: str, fades: bool) -> str:
-    """Qualité réellement applicable à une piste : « original » seulement si le codec et l'absence de fondus le permettent."""
+    """Qualité applicable à une piste : « original » seulement si le codec le permet et sans ré-encodage imposé
+    (fondus, normalisation : passez `fades=True`)."""
     if formats.find_quality(fmt, requested, codec) and not (requested == formats.ORIGINAL and fades):
         return requested
     return formats.FORMATS[fmt].default
@@ -327,6 +333,8 @@ def validate_export(track: Track, req: ExportRequest) -> ExportRequest:
         raise InvalidInput("Format de sortie inconnu.")
     if not formats.find_quality(req.fmt, req.quality, track.probe.codec):
         raise InvalidInput("Qualité indisponible pour ce format.")
+    if req.loudness == "normalize" and req.quality == formats.ORIGINAL:
+        raise InvalidInput("La normalisation nécessite un ré-encodage : choisissez une autre qualité que « Original ».")
     audio.build_export_args(track.source, Path("x"), _spec(req), track.probe.codec)  # valide les fondus
     return req
 
@@ -381,18 +389,70 @@ def _lyrics_for(req: ExportRequest, rt: Runtime) -> lyrics.Lyrics | None:
     return chosen if (chosen.plain or chosen.synced) else None
 
 
+SILENT_NOTE = "Extrait silencieux : rien à mesurer, volume laissé tel quel."
+SHORT_NOTE = "Extrait trop court (moins de 3 s) pour une mesure fiable : volume laissé tel quel."
+
+
+def _normalized_spec(
+    track: Track, spec: audio.ExportSpec, token: CancelToken
+) -> tuple[audio.ExportSpec, dict[str, Any]]:
+    """Passe 1 de loudnorm sur la sélection (fondus compris) ; repli sans normalisation si la mesure est invalide."""
+    assert track.source is not None and track.probe is not None
+    length = spec.end - spec.start
+    if length < loudness.MIN_MEASURE_S:
+        return spec, {"mode": "normalize", "applied": False, "note": SHORT_NOTE}
+    measured = loudness.measure(track.source, spec.start, length, tuple(audio.fade_filters(spec)), token)
+    if not measured or not measured.valid:
+        return spec, {"mode": "normalize", "applied": False, "note": SILENT_NOTE}
+    gain, limited = loudness.linear_gain(measured, loudness.true_peak_target(spec.fmt))
+    # Gain purement linéaire : la dynamique du morceau est intacte (pas de compression).
+    spec = replace(spec, extra_filters=(f"volume={gain:.2f}dB",))
+    info: dict[str, Any] = {"mode": "normalize", "applied": True, "before": round(measured.integrated, 1), "gainDb": gain}
+    if limited:
+        info["limited"] = True
+        info["note"] = "Crêtes préservées : le morceau reste un peu sous -14 LUFS plutôt que de voir sa dynamique compressée."
+    return spec, info
+
+
+def _replaygain(dst: Path, fmt: str, token: CancelToken) -> dict[str, Any]:
+    if fmt == "wav":
+        return {"mode": "replaygain", "applied": False, "note": "Non disponible en WAV : presque aucun lecteur ne lit ces tags."}
+    if audio.probe(dst).duration < loudness.MIN_MEASURE_S:
+        return {"mode": "replaygain", "applied": False, "note": SHORT_NOTE}
+    measured = loudness.measure(dst, token=token)
+    if not measured or not measured.valid:
+        return {"mode": "replaygain", "applied": False, "note": SILENT_NOTE}
+    tags.write_loudness(dst, fmt, measured)
+    return {
+        "mode": "replaygain",
+        "applied": True,
+        "lufs": round(measured.integrated, 1),
+        "gainDb": round(loudness.replaygain_gain(measured.integrated), 2),
+    }
+
+
 def _encode(
     track: Track, req: ExportRequest, dst: Path, on_progress, token: CancelToken, rt: Runtime
-) -> tuple[str, Path | None]:
-    """Encode, puis tague (pochette, paroles). Renvoie (type de paroles, fichier .lrc éventuel)."""
+) -> tuple[str, Path | None, dict[str, Any] | None]:
+    """Encode, puis tague (pochette, paroles, volume). Renvoie (paroles, .lrc éventuel, info de volume)."""
     assert track.source is not None
     token.wait_slot(rt.encode_slots)
+    loud: dict[str, Any] | None = None
     try:
-        audio.export(track.source, dst, _spec(req), on_progress, token)
+        spec = _spec(req)
+        if req.loudness == "normalize":
+            spec, loud = _normalized_spec(track, spec, token)
+        audio.export(track.source, dst, spec, on_progress, token)
+        if loud and loud.get("applied"):
+            check = loudness.measure(dst, token=token)
+            if check and check.valid:
+                loud["lufs"] = round(check.integrated, 1)
     finally:
         rt.encode_slots.release()
     lyr = _lyrics_for(req, rt)
     tags.write_tags(dst, req.fmt, req.meta, _cover_for(track, req, rt), lyr)
+    if req.loudness == "replaygain":
+        loud = _replaygain(dst, req.fmt, token)
     lrc = None
     if lyr and lyr.synced and req.lyrics_mode == "lrc":
         lrc = dst.with_suffix(".lrc")
@@ -401,7 +461,7 @@ def _encode(
             encoding="utf-8",
         )
     kind = "synced" if lyr and lyr.synced else ("plain" if lyr else "none")
-    return kind, lrc
+    return kind, lrc, loud
 
 
 def run_export(job: Job, rt: Runtime) -> None:
@@ -415,7 +475,7 @@ def run_export(job: Job, rt: Runtime) -> None:
             export.progress = value * 0.95
             job.publish(export.public())
 
-        export.lyrics, export.lrc = _encode(track, req, dst, _Throttle(on_progress), export.token, rt)
+        export.lyrics, export.lrc, export.loudness = _encode(track, req, dst, _Throttle(on_progress), export.token, rt)
         export.file, export.status, export.progress = dst, "done", 1.0
         job.publish(export.public(), final=True)
     except Cancelled:
@@ -443,6 +503,7 @@ class BatchItem:
     error: str | None = None
     file: Path | None = None
     lrc: Path | None = None
+    loudness: dict[str, Any] | None = None
 
     def public(self) -> dict[str, Any]:
         state: dict[str, Any] = {
@@ -455,6 +516,7 @@ class BatchItem:
         if self.file and self.status == "done":
             state["size"] = self.file.stat().st_size
             state["lrcName"] = self.lrc.name if self.lrc else None
+            state["loudness"] = self.loudness
         return state
 
 
@@ -495,7 +557,7 @@ def run_batch(job: Job, rt: Runtime) -> None:
             publish(0.0)
 
         try:
-            _, item.lrc = _encode(item.track, item.request, dst, on_progress, batch.token, rt)
+            _, item.lrc, item.loudness = _encode(item.track, item.request, dst, on_progress, batch.token, rt)
             item.file, item.status, item.progress = dst, "done", 1.0
         except Cancelled:
             item.status = "cancelled"

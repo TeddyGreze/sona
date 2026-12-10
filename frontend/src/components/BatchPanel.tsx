@@ -5,7 +5,7 @@ import { batchQualities, buildBatch } from '../lib/batch'
 import { canPickDirectory, pickDirectory } from '../lib/download'
 import type { AutoTrim, QueueItem } from '../lib/queue'
 import type { FormatId } from '../types'
-import { LyricsSelect, shortFormatLabel, sizeLabel, Switch } from './ExportPanel'
+import { LoudnessSelect, LyricsSelect, shortFormatLabel, sizeLabel, Switch } from './ExportPanel'
 import { bestSure } from '../lib/match'
 import { AlertIcon, CheckIcon, DownloadIcon, FolderIcon } from './Icons'
 
@@ -52,6 +52,7 @@ export function BatchPanel({ items, settings, onSettings, batch, onApplySure }: 
   const savedCount = Object.values(batch.rows).filter((r) => r.saved?.status === 'written').length
   const writing = Object.values(batch.rows).some((r) => r.saved?.status === 'writing')
   const totalSize = state?.items.reduce((acc, i) => acc + (i.size ?? 0), 0) ?? 0
+  const loudFallbacks = state?.items.filter((i) => i.loudness && !i.loudness.applied).length ?? 0
 
   return (
     <section className="batch" aria-labelledby="batch-title">
@@ -104,9 +105,12 @@ export function BatchPanel({ items, settings, onSettings, batch, onApplySure }: 
         <p className="batch-wait">Les réglages apparaîtront dès qu’une piste sera prête.</p>
       )}
 
-      {format?.note ? (
+      {format?.note || (settings.loudness === 'normalize' && quality === 'original') ? (
         <ul className="notes">
-          <li>{format.note}</li>
+          {format?.note ? <li>{format.note}</li> : null}
+          {settings.loudness === 'normalize' && quality === 'original' ? (
+            <li>La normalisation impose un ré-encodage : « Original » sera remplacé par la qualité par défaut du format.</li>
+          ) : null}
         </ul>
       ) : null}
 
@@ -154,6 +158,7 @@ export function BatchPanel({ items, settings, onSettings, batch, onApplySure }: 
           <Switch checked={settings.numbered} onChange={(v) => onSettings({ numbered: v })} label="Numéroter selon l’ordre" />
         </div>
         <LyricsSelect value={settings.lyrics} onChange={(lyrics) => onSettings({ lyrics })} />
+        <LoudnessSelect value={settings.loudness} onChange={(loudness) => onSettings({ loudness })} />
       </div>
 
       {pending > 0 || failed > 0 ? (
@@ -217,6 +222,9 @@ export function BatchPanel({ items, settings, onSettings, batch, onApplySure }: 
             <span>
               {totalSize ? sizeLabel(totalSize) : ''}
               {state.failed > 0 ? `${totalSize ? ', ' : ''}${plural(state.failed, 'échec', 'échecs')} : voir les lignes concernées` : ''}
+              {loudFallbacks > 0
+                ? `. ${plural(loudFallbacks, 'piste trop courte ou silencieuse gardée telle quelle', 'pistes trop courtes ou silencieuses gardées telles quelles')} pour le volume`
+                : ''}
             </span>
           </span>
           {run?.delivery === 'zip' && state.done > 1 ? (

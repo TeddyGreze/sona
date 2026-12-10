@@ -44,6 +44,19 @@ class ExportSpec:
     quality: str
     fade_in: float = 0.0
     fade_out: float = 0.0
+    # Filtres ajoutés après les fondus (normalisation loudnorm) et fréquence de sortie imposée.
+    extra_filters: tuple[str, ...] = ()
+    sample_rate: int | None = None
+
+
+def fade_filters(spec: "ExportSpec") -> list[str]:
+    length = spec.end - spec.start
+    filters = []
+    if spec.fade_in > 0:
+        filters.append(f"afade=t=in:st=0:d={spec.fade_in:.3f}")
+    if spec.fade_out > 0:
+        filters.append(f"afade=t=out:st={length - spec.fade_out:.3f}:d={spec.fade_out:.3f}")
+    return filters
 
 
 def _run(args: list[str], timeout: float = 120, token: CancelToken | None = None) -> subprocess.CompletedProcess[bytes]:
@@ -220,20 +233,25 @@ def build_export_args(src: Path, dst: Path, spec: ExportSpec, source_codec: str)
     copying = quality.id == formats.ORIGINAL
     if copying and (spec.fade_in or spec.fade_out):
         raise InvalidInput("Les fondus nécessitent un ré-encodage : choisissez une autre qualité.")
+    if copying and spec.extra_filters:
+        raise InvalidInput("La normalisation nécessite un ré-encodage : choisissez une autre qualité.")
 
     args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
-    # -ss avant -i : recherche rapide ; en ré-encodage ffmpeg reste précis à l'échantillon.
-    if spec.start > 0:
-        args += ["-ss", f"{spec.start:.3f}"]
-    args += ["-i", str(src), "-t", f"{length:.3f}", "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1"]
+    seek = ["-ss", f"{spec.start:.3f}"] if spec.start > 0 else []
+    if copying:
+        # Copie de flux : -ss après -i. Placé avant, le muxer Ogg écrivait des horodatages décalés
+        # et le fichier Opus obtenu n'avait plus aucun audio décodable.
+        args += ["-i", str(src), *seek]
+    else:
+        # Ré-encodage : -ss avant -i, recherche rapide et précise à l'échantillon.
+        args += [*seek, "-i", str(src)]
+    args += ["-t", f"{length:.3f}", "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1"]
 
-    filters = []
-    if spec.fade_in > 0:
-        filters.append(f"afade=t=in:st=0:d={spec.fade_in:.3f}")
-    if spec.fade_out > 0:
-        filters.append(f"afade=t=out:st={length - spec.fade_out:.3f}:d={spec.fade_out:.3f}")
+    filters = [*fade_filters(spec), *spec.extra_filters]
     if filters:
         args += ["-af", ",".join(filters)]
+    if spec.sample_rate:
+        args += ["-ar", str(spec.sample_rate)]
     args += list(quality.args)
     if spec.fmt == "m4a":
         args += ["-movflags", "+faststart"]

@@ -102,6 +102,16 @@ export type ExportState = {
   size?: number
   lyrics?: 'synced' | 'plain' | 'none'
   lrc?: boolean
+  loudness?: LoudnessResult | null
+}
+
+export type LoudnessResult = {
+  mode: 'replaygain' | 'normalize'
+  applied: boolean
+  lufs?: number
+  gainDb?: number
+  before?: number
+  note?: string
 }
 
 export type BatchItemState = {
@@ -112,6 +122,7 @@ export type BatchItemState = {
   filename: string
   size?: number
   lrcName?: string | null
+  loudness?: LoudnessResult | null
 }
 
 export type BatchState = {

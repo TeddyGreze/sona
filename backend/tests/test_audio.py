@@ -156,3 +156,14 @@ def test_fingerprint_of_selection(opus_source):
 def test_fingerprint_caps_length(opus_source):
     _, used = audio.fingerprint(opus_source, start=0, end=12.0, max_length=5)
     assert used == 5
+
+
+@pytest.mark.parametrize("fixture,fmt", [("opus_source", "opus"), ("aac_source", "m4a")])
+def test_trimmed_original_copy_really_decodes(request, tmp_path, fixture, fmt):
+    """Régression : une copie de flux découpée (« Original ») annonçait la bonne durée mais ne contenait aucun audio lisible."""
+    src = request.getfixturevalue(fixture)
+    dst = tmp_path / f"cut.{formats.FORMATS[fmt].ext}"
+    audio.export(src, dst, audio.ExportSpec(start=2.5, end=11.5, fmt=fmt, quality="original"))
+    pcm = decode_pcm(dst)
+    assert len(pcm) / 8000 == pytest.approx(9.0, abs=0.15)
+    assert rms(pcm) > 1000  # du sinus, pas du silence

@@ -83,6 +83,7 @@ class ExportBody(MetaFields):
     squareCover: bool = True
     includeCover: bool = True
     lyrics: Literal["off", "embed", "lrc"] = "off"
+    loudness: Literal["off", "replaygain", "normalize"] = "off"
 
 
 FormatId = Literal["mp3", "m4a", "opus", "ogg", "flac", "wav"]
@@ -104,6 +105,7 @@ class BatchBody(BaseModel):
     includeCover: bool = True
     numbered: bool = False
     lyrics: Literal["off", "embed", "lrc"] = "off"
+    loudness: Literal["off", "replaygain", "normalize"] = "off"
 
 
 class MetadataSettingsBody(BaseModel):
@@ -426,7 +428,7 @@ def create_app(
             start=body.start, end=body.end, fmt=body.format, quality=body.quality,
             fade_in=body.fadeIn, fade_out=body.fadeOut, meta=_meta(body),
             include_cover=body.includeCover, square_cover=body.squareCover,
-            cover_url=_cover_url(body), lyrics_mode=body.lyrics,
+            cover_url=_cover_url(body), lyrics_mode=body.lyrics, loudness=body.loudness,
         ))
         job = store.create("export")
         job.payload = Export(track=track, request=req, dir=track.dir / "exports" / job.id)
@@ -470,12 +472,13 @@ def create_app(
             label = meta.title or "sans titre"
             if track.status != "ready" or not track.probe:
                 raise InvalidInput(f"« {label} » n'est pas encore prête.")
-            quality = resolve_quality(body.format, body.quality, track.probe.codec, item.fadeIn > 0 or item.fadeOut > 0)
+            reencode = item.fadeIn > 0 or item.fadeOut > 0 or body.loudness == "normalize"
+            quality = resolve_quality(body.format, body.quality, track.probe.codec, reencode)
             req = ExportRequest(
                 start=item.start, end=item.end, fmt=body.format, quality=quality, meta=meta,
                 fade_in=item.fadeIn, fade_out=item.fadeOut,
                 include_cover=body.includeCover, square_cover=body.squareCover,
-                cover_url=_cover_url(item), lyrics_mode=body.lyrics,
+                cover_url=_cover_url(item), lyrics_mode=body.lyrics, loudness=body.loudness,
             )
             try:
                 validate_export(track, req)

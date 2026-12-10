@@ -59,6 +59,7 @@ export const createTrack = (url: string, playlist = false) => post<{ id: string 
 export const deleteTrack = (id: string) => fetch(`/api/tracks/${id}`, { method: 'DELETE' }).catch(() => undefined)
 
 type LyricsMode = 'off' | 'embed' | 'lrc'
+type Loudness = 'off' | 'replaygain' | 'normalize'
 
 export type BatchBody = {
   items: ({ trackId: string; start: number; end: number; fadeIn: number; fadeOut: number; coverUrl: string | null } & Meta)[]
@@ -68,6 +69,7 @@ export type BatchBody = {
   includeCover: boolean
   numbered: boolean
   lyrics: LyricsMode
+  loudness: Loudness
 }
 
 export const createBatch = (body: BatchBody) => post<{ id: string }>('/api/batches', body)
@@ -86,6 +88,7 @@ export type ExportBody = {
   includeCover: boolean
   coverUrl: string | null
   lyrics: LyricsMode
+  loudness: Loudness
 } & Meta
 
 export const createExport = (trackId: string, body: ExportBody) =>

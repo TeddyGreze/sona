@@ -22,7 +22,7 @@ const ready = (title: string, copyOpus: boolean): TrackState => ({
 })
 
 const settings: ExportSettings = {
-  format: 'mp3', quality: {}, includeCover: true, square: true, autoTrim: 'silence', numbered: true, lyrics: 'lrc',
+  format: 'mp3', quality: {}, includeCover: true, square: true, autoTrim: 'silence', numbered: true, lyrics: 'lrc', loudness: 'off',
 }
 
 function item(state: TrackState | null, trackId: string | null = 't', error: string | null = null) {
