@@ -1,0 +1,236 @@
+"""Analyse de liens et téléchargement de la meilleure piste audio via yt-dlp (en bibliothèque)."""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, quote, urlsplit
+
+import httpx
+import yt_dlp
+from yt_dlp.utils import DownloadError, ExtractorError
+
+from .config import settings
+from .doctor import js_runtime
+from .validation import InvalidInput, normalize_url
+
+MAX_PLAYLIST_ENTRIES = 200
+
+
+class SourceError(Exception):
+    """Erreur côté source, avec un message lisible par l'utilisateur."""
+
+
+@dataclass
+class AnalyzeResult:
+    kind: str                       # "track" | "playlist"
+    info: dict[str, Any]
+    entries: list[dict[str, Any]] = field(default_factory=list)
+    playlist_url: str | None = None
+
+
+class _SilentLogger:
+    def debug(self, msg: str) -> None: ...
+    def info(self, msg: str) -> None: ...
+    def warning(self, msg: str) -> None: ...
+    def error(self, msg: str) -> None: ...
+
+
+def _options(**extra: Any) -> dict[str, Any]:
+    runtime = js_runtime()
+    opts: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "logger": _SilentLogger(),
+        "socket_timeout": 20,
+        "retries": 3,
+        "fragment_retries": 3,
+        "concurrent_fragment_downloads": 4,
+        "noplaylist": True,
+        "extract_flat": "in_playlist",
+        "playlistend": MAX_PLAYLIST_ENTRIES,
+        # Jamais de vidéo si une piste audio seule existe.
+        "format": "bestaudio/best",
+        # Les manifestes HLS ne servent à rien pour l'audio : on gagne ~0,5 s par analyse.
+        "extractor_args": {"youtube": {"skip": ["hls", "translated_subs"]}},
+    }
+    if runtime:
+        opts["js_runtimes"] = {runtime: {}}
+    opts.update(extra)
+    return opts
+
+
+_ERROR_RULES: list[tuple[tuple[str, ...], str]] = [
+    (("private video", "is private", "this video is private"), "Cette vidéo est privée."),
+    (("confirm you’re not a bot", "confirm you're not a bot"),
+     "YouTube demande une vérification anti-robot. Réessayez dans un moment ou mettez yt-dlp à jour."),
+    (("confirm your age", "age-restricted", "inappropriate for some users"),
+     "Ce contenu est soumis à une limite d'âge et nécessite une connexion."),
+    (("members-only", "join this channel"), "Ce contenu est réservé aux membres de la chaîne."),
+    (("available in your country", "geo restricted", "geo-restricted", "blocked it in your country"),
+     "Ce contenu n'est pas disponible dans votre pays."),
+    (("video unavailable", "has been removed", "no longer available", "does not exist", "http error 404",
+      "not found", "account associated with this video has been terminated"),
+     "Ce contenu n'existe plus ou a été supprimé."),
+    (("unsupported url",), "Ce site n'est pas pris en charge."),
+    (("live event will begin", "premieres in", "is_upcoming"), "Ce direct n'a pas encore commencé."),
+    (("requested format is not available", "no video formats found", "no formats"),
+     "Aucune piste audio n'est disponible pour ce lien."),
+    (("login required", "log in", "sign in", "cookies", "rate-limit", "rate limit", "requested content is not available"),
+     "Ce contenu nécessite une connexion au site."),
+    (("unable to download webpage", "getaddrinfo", "timed out", "connection", "network is unreachable",
+      "temporary failure in name resolution", "ssl"),
+     "Impossible de joindre le site. Vérifiez votre connexion Internet."),
+]
+
+
+def friendly_error(exc: BaseException) -> str:
+    text = str(exc).lower()
+    for needles, message in _ERROR_RULES:
+        if any(n in text for n in needles):
+            return message
+    return "Impossible de récupérer ce lien. Vérifiez qu'il est public, ou mettez yt-dlp à jour."
+
+
+def _playlist_hint(url: str) -> str | None:
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if "youtube.com" in host or "youtu.be" in host:
+        list_id = parse_qs(parts.query).get("list", [None])[0]
+        if list_id and ("v" in parse_qs(parts.query) or "youtu.be" in host):
+            return f"https://www.youtube.com/playlist?list={list_id}"
+    return None
+
+
+def _entry(e: dict[str, Any]) -> dict[str, Any]:
+    thumbs = e.get("thumbnails") or []
+    url = e.get("url") or e.get("webpage_url") or ""
+    if url and not url.startswith("http") and e.get("ie_key") == "Youtube":
+        url = f"https://www.youtube.com/watch?v={e.get('id')}"
+    return {
+        "id": e.get("id"),
+        "title": e.get("title") or "Sans titre",
+        "url": url,
+        "duration": e.get("duration"),
+        "uploader": e.get("uploader") or e.get("channel") or "",
+        "thumbnail": (thumbs[-1].get("url") if thumbs else e.get("thumbnail")) or None,
+    }
+
+
+_OEMBED = {
+    ("youtube.com", "youtu.be"): "https://www.youtube.com/oembed?format=json&url={url}",
+    ("soundcloud.com",): "https://soundcloud.com/oembed?format=json&url={url}",
+    ("vimeo.com",): "https://vimeo.com/api/oembed.json?url={url}",
+    ("tiktok.com",): "https://www.tiktok.com/oembed?url={url}",
+}
+
+
+def oembed_endpoint(url: str) -> str | None:
+    host = (urlsplit(url).hostname or "").lower()
+    for domains, template in _OEMBED.items():
+        if any(host == d or host.endswith("." + d) for d in domains):
+            if host.startswith("music.youtube.com"):
+                url = url.replace("music.youtube.com", "www.youtube.com", 1)
+            return template.format(url=quote(url, safe=""))
+    return None
+
+
+def quick_preview(url: str, timeout: float = 3.0) -> dict[str, Any] | None:
+    """Titre, auteur et miniature en quelques centaines de ms (oEmbed), avant l'analyse complète."""
+    endpoint = oembed_endpoint(url)
+    if not endpoint:
+        return None
+    try:
+        data = httpx.get(endpoint, timeout=timeout, follow_redirects=True).json()
+    except (httpx.HTTPError, ValueError):
+        return None
+    if not isinstance(data, dict) or not data.get("title"):
+        return None
+    return {
+        "title": data.get("title"),
+        "uploader": data.get("author_name") or "",
+        "thumbnail": data.get("thumbnail_url"),
+    }
+
+
+def analyze(raw_url: str) -> AnalyzeResult:
+    url = normalize_url(raw_url)
+    try:
+        with yt_dlp.YoutubeDL(_options()) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except (DownloadError, ExtractorError) as exc:
+        raise SourceError(friendly_error(exc)) from exc
+    if not info:
+        raise SourceError("Ce lien ne contient rien à télécharger.")
+
+    if info.get("_type") == "playlist":
+        entries = [_entry(e) for e in (info.get("entries") or []) if e]
+        entries = [e for e in entries if e["url"]]
+        if not entries:
+            raise SourceError("Cette playlist est vide ou privée.")
+        return AnalyzeResult("playlist", info, entries)
+
+    if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
+        raise SourceError("Les directs ne sont pas pris en charge : attendez la fin de la diffusion.")
+    duration = info.get("duration") or 0
+    if duration > settings.max_duration_s:
+        raise SourceError("Ce contenu dépasse 4 heures : trop long pour être traité ici.")
+    return AnalyzeResult("track", info, playlist_url=_playlist_hint(url))
+
+
+def download(
+    info: dict[str, Any],
+    dest_dir: Path,
+    on_progress: Callable[[float], None] | None = None,
+) -> Path:
+    """Télécharge la meilleure piste audio dans `dest_dir/source.<ext>`."""
+
+    def hook(d: dict[str, Any]) -> None:
+        if d.get("status") != "downloading" or on_progress is None:
+            return
+        total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        if total:
+            on_progress(min(d.get("downloaded_bytes", 0) / total, 1.0))
+        elif d.get("fragment_count"):
+            on_progress(min((d.get("fragment_index") or 0) / d["fragment_count"], 1.0))
+
+    opts = _options(
+        outtmpl={"default": str(dest_dir / "source.%(ext)s")},
+        progress_hooks=[hook],
+        paths={"home": str(dest_dir), "temp": str(dest_dir)},
+        overwrites=True,
+    )
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.process_ie_result(copy.deepcopy(info), download=True)
+    except (DownloadError, ExtractorError) as exc:
+        raise SourceError(friendly_error(exc)) from exc
+
+    files = [p for p in dest_dir.glob("source.*") if not p.name.endswith((".part", ".ytdl"))]
+    if not files:
+        raise SourceError("Le téléchargement n'a produit aucun fichier.")
+    return max(files, key=lambda p: p.stat().st_size)
+
+
+def fetch_cover(info: dict[str, Any], timeout: float = 8.0) -> bytes | None:
+    """Meilleure miniature disponible (les plus grandes d'abord)."""
+    thumbs = [t.get("url") for t in reversed(info.get("thumbnails") or []) if t.get("url")]
+    candidates = [info.get("thumbnail"), *thumbs]
+    seen: set[str] = set()
+    with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+        for url in candidates:
+            if not url or url in seen:
+                continue
+            seen.add(url)
+            try:
+                normalize_url(url)
+                res = client.get(url)
+            except (InvalidInput, httpx.HTTPError):
+                continue
+            if res.status_code == 200 and res.headers.get("content-type", "").startswith("image/"):
+                return res.content
+    return None
