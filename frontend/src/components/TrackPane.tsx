@@ -30,7 +30,13 @@ export function TrackPane({ item, queue, queueMode, settings, onSettings, onBack
   const state = item.state ?? WAITING
   const keys = new Set(queue.items.map((i) => i.key))
   const inQueue = (url: string) => keys.has(canonicalKey(url))
-  const onEdits = useCallback((patch: Parameters<Queue['setEdits']>[1]) => queue.setEdits(item.uid, patch), [queue, item.uid])
+  const { setEdits, undo, redo } = queue
+  const onEdits = useCallback(
+    (patch: Parameters<Queue['setEdits']>[1], key?: string) => setEdits(item.uid, patch, key),
+    [setEdits, item.uid],
+  )
+  const onUndo = useCallback(() => undo(item.uid), [undo, item.uid])
+  const onRedo = useCallback(() => redo(item.uid), [redo, item.uid])
 
   if (item.error || state.status === 'error' || state.status === 'cancelled') {
     return (
@@ -66,6 +72,10 @@ export function TrackPane({ item, queue, queueMode, settings, onSettings, onBack
       defaultRange={autoRange(item.state, queueMode ? settings.autoTrim : 'none')}
       square={settings.square}
       onEdits={onEdits}
+      canUndo={!!item.history?.past.length}
+      canRedo={!!item.history?.future.length}
+      onUndo={onUndo}
+      onRedo={onRedo}
       onOpenPlaylist={(url) => {
         const { added } = queue.add([url], { playlist: true })
         if (!added) onNotice('Cette playlist est déjà dans la file.')

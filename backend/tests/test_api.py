@@ -299,3 +299,21 @@ def test_search_endpoint_source_error(client, monkeypatch):
     res = client.get("/api/search", params={"q": "zz"})
     assert res.status_code == 502
     assert "joindre" in res.json()["detail"]
+
+
+def test_hires_peaks_endpoint_is_lazy_and_cached(client):
+    track_id, states = ready_track(client)
+    # L'ouverture n'a rien calculé : le fichier n'existe qu'après le premier appel.
+    from music.api import create_app  # noqa: F401
+    res = client.get(f"/api/tracks/{track_id}/peaks")
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "application/octet-stream"
+    assert res.headers["x-peaks-rate"] == "100"
+    assert len(res.content) == pytest.approx(1200, abs=3)
+    again = client.get(f"/api/tracks/{track_id}/peaks", headers={"Range": "bytes=0-99"})
+    assert again.status_code == 206 and len(again.content) == 100
+
+
+def test_ready_track_does_not_compute_hires_peaks(client, tmp_path):
+    track_id, _ = ready_track(client)
+    assert not list((tmp_path / "cache" / track_id).glob("peaks-hires.bin"))

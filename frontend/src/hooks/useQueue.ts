@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
 import { createTrack, deleteTrack, watchTrack } from '../api'
+import { emptyHistory, record, redo, undo } from '../lib/history'
 import { moveItem, newItem, type Edits, type QueueItem } from '../lib/queue'
 import type { Lookup, TrackState } from '../types'
 
@@ -14,7 +15,8 @@ type Action =
   | { type: 'move'; uid: string; to: number }
   | { type: 'order'; uids: string[] }
   | { type: 'select'; uid: string | null }
-  | { type: 'edits'; uid: string; patch: Partial<Edits> }
+  | { type: 'edits'; uid: string; patch: Partial<Edits>; key: string; at: number }
+  | { type: 'undo' | 'redo'; uid: string }
   | { type: 'lookup'; uid: string; lookup: Lookup }
 
 function reducer(state: State, action: Action): State {
@@ -48,7 +50,20 @@ function reducer(state: State, action: Action): State {
     case 'select':
       return { ...state, selected: action.uid }
     case 'edits':
-      return map((i) => (i.uid === action.uid ? { ...i, edits: { ...i.edits, ...action.patch } } : i))
+      return map((i) => {
+        if (i.uid !== action.uid) return i
+        const edits = { ...i.edits, ...action.patch }
+        // 'skip' : ajustement automatique (ex. fondus bornés après une coupe), pas une étape à part.
+        const history = action.key === 'skip' ? i.history : record(i.history ?? emptyHistory(), i.edits, action.key, action.at)
+        return { ...i, edits, history }
+      })
+    case 'undo':
+    case 'redo':
+      return map((i) => {
+        if (i.uid !== action.uid) return i
+        const step = (action.type === 'undo' ? undo : redo)(i.history ?? emptyHistory(), i.edits)
+        return step ? { ...i, edits: step.edits, history: step.history } : i
+      })
     case 'lookup':
       return map((i) => (i.uid === action.uid ? { ...i, lookup: action.lookup } : i))
   }
@@ -64,6 +79,7 @@ function loadInitial(): State {
         ...i,
         state: null,
         lookup: undefined,
+        history: undefined,
         edits: { ...i.edits, match: i.edits.match ?? null },
       }))
       return { items, selected: null }
@@ -88,7 +104,7 @@ export function useQueue() {
 
   // Persistance (sans l'état serveur, retrouvé à la reconnexion).
   useEffect(() => {
-    const light = state.items.map((i) => ({ ...i, state: null, lookup: undefined }))
+    const light = state.items.map((i) => ({ ...i, state: null, lookup: undefined, history: undefined }))
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(light))
   }, [state.items])
 
@@ -211,7 +227,13 @@ export function useQueue() {
     move: useCallback((uid: string, to: number) => dispatch({ type: 'move', uid, to }), []),
     setOrder: useCallback((uids: string[]) => dispatch({ type: 'order', uids }), []),
     select: useCallback((uid: string | null) => dispatch({ type: 'select', uid }), []),
-    setEdits: useCallback((uid: string, patch: Partial<Edits>) => dispatch({ type: 'edits', uid, patch }), []),
+    /** `key` : 'push' (une étape), 'range' / 'fades' / 'meta' (regroupées si continues) ou 'skip'. */
+    setEdits: useCallback(
+      (uid: string, patch: Partial<Edits>, key = 'push') => dispatch({ type: 'edits', uid, patch, key, at: Date.now() }),
+      [],
+    ),
+    undo: useCallback((uid: string) => dispatch({ type: 'undo', uid }), []),
+    redo: useCallback((uid: string) => dispatch({ type: 'redo', uid }), []),
     setLookup: useCallback((uid: string, lookup: Lookup) => dispatch({ type: 'lookup', uid, lookup }), []),
   }
 }

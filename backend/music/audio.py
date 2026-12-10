@@ -178,6 +178,54 @@ def compute_peaks(
     return peaks
 
 
+HIRES_PER_SECOND = 100
+
+
+def compute_hires_peaks(
+    path: Path, duration: float, per_second: int = HIRES_PER_SECOND, token: CancelToken | None = None
+) -> bytes:
+    """Pics fins pour le zoom : `per_second` valeurs par seconde, un octet chacune (0-255).
+
+    La sortie de ffmpeg est lue par blocs : la mémoire reste bornée même pour 4 h d'audio.
+    """
+    rate = max(per_second * 4, peaks_rate(duration) // per_second * per_second)
+    bucket = rate // per_second
+    args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
+            "-map", "0:a:0", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"]
+    proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            creationflags=_NO_WINDOW)
+    if token:
+        token.register(proc)
+    out = bytearray()
+    carry = array.array("h")
+    chunk_bytes = bucket * 2 * 2048
+    try:
+        assert proc.stdout is not None
+        while True:
+            raw = proc.stdout.read(chunk_bytes)
+            if not raw:
+                break
+            block = array.array("h")
+            block.frombytes(raw[: len(raw) // 2 * 2])
+            samples = carry + block
+            full = len(samples) // bucket * bucket
+            for i in range(0, full, bucket):
+                part = samples[i:i + bucket]
+                out.append(min(255, max(max(part), -min(part)) * 255 // 32767))
+            carry = samples[full:]
+        if len(carry):
+            out.append(min(255, max(max(carry), -min(carry)) * 255 // 32767))
+    finally:
+        proc.wait()
+        if token:
+            token.unregister(proc)
+    if token:
+        token.check()
+    if proc.returncode != 0:
+        raise AudioError("Impossible de calculer la forme d'onde détaillée.")
+    return bytes(out)
+
+
 _SILENCE_RE = re.compile(rb"silence_(start|end): (-?[\d.]+)")
 
 

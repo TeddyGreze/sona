@@ -1,4 +1,5 @@
 import type { Lookup, Meta, TrackState } from '../types'
+import type { History } from './history'
 import type { AppliedMatch } from './match'
 import { canonicalKey } from './urls'
 
@@ -28,6 +29,8 @@ export type QueueItem = {
   edits: Edits
   /** Recherche de correspondances (non conservée au rechargement). */
   lookup?: Lookup
+  /** Annuler/Rétablir (non conservé au rechargement). */
+  history?: History
 }
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)

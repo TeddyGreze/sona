@@ -167,3 +167,11 @@ def test_trimmed_original_copy_really_decodes(request, tmp_path, fixture, fmt):
     pcm = decode_pcm(dst)
     assert len(pcm) / 8000 == pytest.approx(9.0, abs=0.15)
     assert rms(pcm) > 1000  # du sinus, pas du silence
+
+
+def test_hires_peaks_100_per_second(opus_source, tmp_path):
+    data = audio.compute_hires_peaks(opus_source, duration=12.0)
+    assert isinstance(data, bytes)
+    assert len(data) == pytest.approx(1200, abs=3)  # 100 valeurs par seconde, 1 octet chacune
+    assert max(data[:180]) < 10          # 2 s de silence au début
+    assert min(data[300:1100]) > 20      # sinus ensuite

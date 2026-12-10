@@ -1,18 +1,20 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { audioUrl, coverUrl } from '../api'
 import { coverProxyUrl, effectiveCover, exportCoverUrl } from '../lib/match'
 import { useAccent } from '../hooks/useAccent'
-import { useHotkeys } from '../hooks/useHotkeys'
+import { isTextEntry, useHotkeys } from '../hooks/useHotkeys'
 import { usePlayer } from '../hooks/usePlayer'
 import type { Edits, Range } from '../lib/queue'
 import { formatDuration, formatTime } from '../lib/time'
+import { fit, follow, zoomAt, type Hires, type View } from '../lib/zoom'
 import type { Meta, Suggestion, TrackState } from '../types'
-import { HeadphonesIcon, LoopIcon, PauseIcon, PinIcon, PlayIcon, SparkleIcon } from './Icons'
+import { HeadphonesIcon, LoopIcon, PauseIcon, PinIcon, PlayIcon, RedoIcon, SparkleIcon, UndoIcon } from './Icons'
 import { LoadingStrip } from './LoadingStrip'
 import { TimeField } from './TimeField'
 import { TrackHeader } from './TrackHeader'
 import { Waveform } from './Waveform'
+import { Minimap, ZoomBar } from './ZoomBar'
 
 export type Selection = Range & { fadeIn: number; fadeOut: number }
 
@@ -24,7 +26,12 @@ type Props = {
   /** Coupe par défaut quand la piste n'a pas été retouchée (coupe auto ou morceau entier). */
   defaultRange: Range | null
   square: boolean
-  onEdits: (patch: Partial<Edits>) => void
+  /** `key` : nature de la retouche, pour regrouper l'historique (voir useQueue.setEdits). */
+  onEdits: (patch: Partial<Edits>, key?: string) => void
+  canUndo: boolean
+  canRedo: boolean
+  onUndo: () => void
+  onRedo: () => void
   onOpenPlaylist: (url: string) => void
   onBackdrop: (src: string | null) => void
   footer: (ctx: { selection: Selection; meta: Meta; duration: number }) => ReactNode
@@ -35,14 +42,15 @@ type Props = {
 const LISTEN_S = 4
 const EASE = [0.32, 0.72, 0, 1] as const
 
-export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, onOpenPlaylist, onBackdrop, footer, headerExtra }: Props) {
+export function TrackEditor(props: Props) {
+  const { id, state, edits, defaultRange, square, onEdits, onOpenPlaylist, onBackdrop, footer, headerExtra } = props
   const ready = state.status === 'ready'
   const duration = (ready ? state.duration : 0) ?? 0
   const range = edits.range ?? defaultRange ?? { start: 0, end: duration }
   const meta = edits.meta ?? state.meta ?? { title: '', artist: '', album: '' }
   const { fadeIn, fadeOut } = edits
   const [loop, setLoop] = useState(false)
-  const setRange = (r: Range) => onEdits({ range: r })
+  const setRange = (r: Range, key = 'push') => onEdits({ range: r }, key)
 
   // Pochette HD d'une correspondance appliquée, sinon celle de la source : même image à l'écran et à l'export.
   const cover = effectiveCover(id || null, edits, ready && !!state.hasCover, state.preview?.thumbnail ?? state.thumbnail ?? null)
@@ -63,6 +71,81 @@ export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, o
     setRange({ ...range, end: Math.min(t, duration) })
     return true
   }
+  // ── Zoom ──
+  const full = useMemo(() => ({ start: 0, end: duration }), [duration])
+  const [view, setViewState] = useState<View>(full)
+  useEffect(() => setViewState(full), [full])
+  const zoomed = duration > 0 && view.end - view.start < duration * 0.98
+  const dragging = useRef(false)
+  const dragId = useRef(0)
+  const animation = useRef(0)
+  const setView = useCallback((v: View) => {
+    cancelAnimationFrame(animation.current)
+    setViewState(v)
+  }, [])
+  /** Transition douce pour les boutons et raccourcis (la molette reste immédiate). */
+  const animateView = useCallback(
+    (target: View) => {
+      cancelAnimationFrame(animation.current)
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return setViewState(target)
+      const from = view
+      const t0 = performance.now()
+      const step = (now: number) => {
+        const k = Math.min(1, (now - t0) / 220)
+        const e = 1 - Math.pow(1 - k, 3)
+        setViewState({ start: from.start + (target.start - from.start) * e, end: from.end + (target.end - from.end) * e })
+        if (k < 1) animation.current = requestAnimationFrame(step)
+      }
+      animation.current = requestAnimationFrame(step)
+    },
+    [view],
+  )
+  useEffect(() => () => cancelAnimationFrame(animation.current), [])
+  const zoomBy = (factor: number) => animateView(zoomAt(view, duration, player.time, factor))
+  const fitSelection = () => animateView(fit(range, duration))
+  const showAll = () => animateView(full)
+
+  // La vue suit la lecture, sauf pendant le glissement d'une poignée.
+  useEffect(() => {
+    if (!player.playing || dragging.current || !zoomed) return
+    const next = follow(view, duration, player.time)
+    if (next !== view) setViewState(next)
+  }, [player.time, player.playing, view, duration, zoomed])
+
+  // Pics fins chargés au premier zoom ; les pics globaux s'étirent en attendant.
+  const [hires, setHires] = useState<Hires | null>(null)
+  const [hiresLoading, setHiresLoading] = useState(false)
+  useEffect(() => {
+    // view.end > 0 : au premier rendu la vue vaut 0 → 0 (durée encore inconnue), ce n'est pas un zoom.
+    if (!ready || hires || hiresLoading || view.end <= 0 || view.end - view.start > duration * 0.5) return
+    setHiresLoading(true)
+    fetch(`/api/tracks/${id}/peaks`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error()
+        setHires({ data: new Uint8Array(await res.arrayBuffer()), rate: Number(res.headers.get('X-Peaks-Rate') ?? 100) })
+      })
+      .catch(() => undefined)
+      .finally(() => setHiresLoading(false))
+  }, [ready, hires, hiresLoading, view, duration, id])
+
+  // Ctrl+Z / Ctrl+Maj+Z / Ctrl+Y, jamais dans un champ de saisie (l'annulation du texte reste native).
+  useEffect(() => {
+    if (!ready) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || isTextEntry(e.target)) return
+      const key = e.key.toLowerCase()
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault()
+        props.onUndo()
+      } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+        e.preventDefault()
+        props.onRedo()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [ready, props.onUndo, props.onRedo]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const listenStart = () => player.playRange(range.start, Math.min(range.start + LISTEN_S, range.end))
   const listenEnd = () => player.playRange(Math.max(range.end - LISTEN_S, range.start), range.end)
 
@@ -77,6 +160,10 @@ export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, o
       ArrowLeft: (e) => player.seek(player.time - (e.shiftKey ? 5 : 1)),
       ArrowRight: (e) => player.seek(player.time + (e.shiftKey ? 5 : 1)),
       Escape: () => player.pause(),
+      KeyZ: (e) => (e.shiftKey ? showAll() : fitSelection()),
+      'key:+': () => zoomBy(2),
+      'key:=': () => zoomBy(2),
+      'key:-': () => zoomBy(0.5),
     },
     ready,
   )
@@ -89,7 +176,8 @@ export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, o
   const maxFade = Math.min(10, Math.max(0, (range.end - range.start) / 2))
   // Les deux fondus réunis ne peuvent pas dépasser la sélection (le serveur le refuserait).
   useEffect(() => {
-    if (fadeIn > maxFade || fadeOut > maxFade) onEdits({ fadeIn: Math.min(fadeIn, maxFade), fadeOut: Math.min(fadeOut, maxFade) })
+    if (fadeIn > maxFade || fadeOut > maxFade)
+      onEdits({ fadeIn: Math.min(fadeIn, maxFade), fadeOut: Math.min(fadeOut, maxFade) }, 'skip')
   }, [maxFade, fadeIn, fadeOut, onEdits])
 
   return (
@@ -100,7 +188,7 @@ export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, o
         meta={meta}
         fallback={state.preview}
         editable={!!state.meta}
-        onMeta={(m) => onEdits({ meta: m })}
+        onMeta={(m) => onEdits({ meta: m }, 'meta')}
         platform={state.extractor ?? ''}
         duration={ready ? duration : state.duration}
         source={state.source}
@@ -151,19 +239,45 @@ export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, o
 
             <Waveform
               peaks={state.peaks ?? []}
+              hires={hires}
               duration={duration}
+              view={view}
+              onView={setView}
               start={range.start}
               end={range.end}
               fadeIn={fadeIn}
               fadeOut={fadeOut}
               time={player.time}
-              onRange={(start, end) => setRange({ start, end })}
+              onRange={(start, end) => setRange({ start, end }, dragging.current ? `drag-${dragId.current}` : 'range')}
               onSeek={player.seek}
+              onDragChange={(d) => {
+                if (d) dragId.current += 1 // chaque glissement de poignée = une étape d'annulation
+                dragging.current = d
+              }}
             />
-            <div className="ruler" aria-hidden>
-              <span>0:00</span>
-              <span>{formatDuration(duration)}</span>
-            </div>
+            <AnimatePresence initial={false}>
+              {zoomed ? (
+                <motion.div
+                  key="minimap"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.2, ease: EASE }}
+                >
+                  <Minimap peaks={state.peaks ?? []} duration={duration} view={view} selection={range} onView={setView} />
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
+            <ZoomBar
+              view={view}
+              duration={duration}
+              zoomed={zoomed}
+              loadingDetail={hiresLoading}
+              onZoomIn={() => zoomBy(2)}
+              onZoomOut={() => zoomBy(0.5)}
+              onFitSelection={fitSelection}
+              onShowAll={showAll}
+            />
 
             <div className="transport">
               <button
@@ -180,6 +294,14 @@ export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, o
               </span>
               <span className="selection-length">
                 Sélection <strong>{formatTime(range.end - range.start)}</strong>
+              </span>
+              <span className="history-buttons">
+                <button type="button" className="icon-button" onClick={props.onUndo} disabled={!props.canUndo} aria-label="Annuler" title="Annuler (Ctrl+Z)">
+                  <UndoIcon width={16} height={16} />
+                </button>
+                <button type="button" className="icon-button" onClick={props.onRedo} disabled={!props.canRedo} aria-label="Rétablir" title="Rétablir (Ctrl+Y ou Ctrl+Maj+Z)">
+                  <RedoIcon width={16} height={16} />
+                </button>
               </span>
               <button
                 type="button"
@@ -214,8 +336,8 @@ export function TrackEditor({ id, state, edits, defaultRange, square, onEdits, o
             </div>
 
             <div className="fades">
-              <FadeSlider id="fade-in" label="Fondu d’entrée" value={fadeIn} max={maxFade} onChange={(v) => onEdits({ fadeIn: v })} />
-              <FadeSlider id="fade-out" label="Fondu de sortie" value={fadeOut} max={maxFade} onChange={(v) => onEdits({ fadeOut: v })} />
+              <FadeSlider id="fade-in" label="Fondu d’entrée" value={fadeIn} max={maxFade} onChange={(v) => onEdits({ fadeIn: v }, 'fades-in')} />
+              <FadeSlider id="fade-out" label="Fondu de sortie" value={fadeOut} max={maxFade} onChange={(v) => onEdits({ fadeOut: v }, 'fades-out')} />
             </div>
 
             <p className="shortcuts" aria-hidden>

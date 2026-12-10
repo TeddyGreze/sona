@@ -912,6 +912,111 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+/* Zoom */
+.wave-frame.is-cut-left {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.wave-frame.is-cut-right {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.wave-frame.is-hidden,
+.wave-handle.is-offscreen {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wave {
+  overflow: visible;
+}
+
+.minimap {
+  position: relative;
+  margin-top: 10px;
+  border-radius: 6px;
+  background: var(--fill);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.minimap:active {
+  cursor: grabbing;
+}
+
+.minimap canvas {
+  display: block;
+}
+
+.minimap-view {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  min-width: 6px;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  pointer-events: none;
+}
+
+.zoombar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.zoombar-time:last-child {
+  text-align: right;
+}
+
+.zoombar-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.55;
+  transition: opacity 0.2s ease;
+}
+
+.cutter:hover .zoombar-controls,
+.zoombar-controls:focus-within {
+  opacity: 1;
+}
+
+.icon-button.is-small {
+  width: 26px;
+  height: 26px;
+  font-size: 17px;
+  line-height: 1;
+}
+
+.zoombar-text {
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.zoombar-text:hover {
+  background: var(--fill);
+  color: var(--text);
+}
+
+.history-buttons {
+  display: inline-flex;
+  gap: 2px;
+}
+
 /* Transport */
 .transport {
   display: flex;

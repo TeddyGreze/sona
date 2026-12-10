@@ -414,6 +414,33 @@ def create_app(
             raise HTTPException(409, "L'audio n'est pas encore prêt.")
         return FileResponse(track.source, media_type=_MEDIA_TYPES.get(track.source.suffix, "application/octet-stream"))
 
+    peaks_locks: dict[str, threading.Lock] = {}
+
+    @app.get("/api/tracks/{track_id}/peaks")
+    async def track_hires_peaks(track_id: str) -> FileResponse:
+        """Pics fins (100/s, 1 octet), calculés au premier zoom puis gardés : l'ouverture n'attend jamais."""
+        track = get_track(track_id)
+        if track.status != "ready" or not track.source or not track.probe:
+            raise HTTPException(409, "La piste n'est pas encore prête.")
+        path = track.dir / "peaks-hires.bin"
+
+        def ensure() -> None:
+            lock = peaks_locks.setdefault(track_id, threading.Lock())
+            with lock:  # deux zooms simultanés ne lancent qu'un seul calcul
+                if path.exists():
+                    return
+                data = audio.compute_hires_peaks(track.source, track.probe.duration, token=track.token)
+                tmp = path.with_suffix(".part")
+                tmp.write_bytes(data)
+                tmp.replace(path)
+
+        if not path.exists():
+            await asyncio.to_thread(ensure)
+        return FileResponse(
+            path, media_type="application/octet-stream",
+            headers={"X-Peaks-Rate": str(audio.HIRES_PER_SECOND), "Cache-Control": "private, max-age=3600"},
+        )
+
     @app.get("/api/tracks/{track_id}/cover")
     async def track_cover(track_id: str) -> FileResponse:
         track = get_track(track_id)
