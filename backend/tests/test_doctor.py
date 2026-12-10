@@ -1,6 +1,6 @@
 from datetime import date
 
-from sona import doctor
+from sona import binaries, doctor
 
 
 def test_all_checks_present_on_this_machine():
@@ -11,7 +11,8 @@ def test_all_checks_present_on_this_machine():
 
 
 def test_missing_binary_gives_install_hint(monkeypatch):
-    monkeypatch.setattr(doctor.shutil, "which", lambda name: None)
+    monkeypatch.delenv(binaries.BUNDLE_ENV, raising=False)
+    monkeypatch.setattr(binaries.shutil, "which", lambda name: None)
     check = doctor.check_binary("ffmpeg")
     assert not check.ok
     assert "winget install" in check.hint

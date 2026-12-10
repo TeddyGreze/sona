@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from dataclasses import dataclass
 from datetime import date
+
+from . import binaries, procs
 
 STALE_AFTER_DAYS = 60
 
@@ -28,9 +29,7 @@ class Check:
 
 def _version_of(path: str, flag: str = "-version") -> str:
     try:
-        out = subprocess.run(
-            [path, flag], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, check=False
-        ).stdout
+        out = procs.run([path, flag], capture_output=True, text=True, timeout=10, check=False).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
     first = out.strip().splitlines()[0] if out.strip() else ""
@@ -41,10 +40,17 @@ def _version_of(path: str, flag: str = "-version") -> str:
     return first
 
 
+REINSTALL_HINT = "Fichier manquant dans l'application : réinstallez Sona."
+
+
+def _hint(name: str) -> str:
+    return REINSTALL_HINT if binaries.is_bundled() else _INSTALL_HINTS.get(name, "")
+
+
 def check_binary(name: str) -> Check:
-    path = shutil.which(name)
+    path = binaries.find(name)
     if not path:
-        return Check(name, False, hint=_INSTALL_HINTS.get(name, ""))
+        return Check(name, False, hint=_hint(name))
     return Check(name, True, version=_version_of(path))
 
 
@@ -69,22 +75,12 @@ def check_ytdlp(version: str | None = None, today: date | None = None) -> Check:
     return Check("yt-dlp", True, version, hint=YTDLP_UPDATE_HINT)
 
 
-def js_runtime() -> str | None:
-    """Runtime JS utilisable par yt-dlp pour YouTube (deno préféré, sinon node)."""
-    for name in ("deno", "node"):
-        if shutil.which(name):
-            return name
-    return None
-
-
 def check_js_runtime() -> Check:
-    name = js_runtime()
-    if not name:
-        return Check(
-            "runtime JS", False,
-            hint="YouTube exige un runtime JavaScript. " + _INSTALL_HINTS["node"],
-        )
-    return Check("runtime JS", True, version=f"{name} {_version_of(shutil.which(name) or name, '--version')}")
+    runtime = binaries.js_runtime()
+    if not runtime:
+        return Check("runtime JS", False, hint="YouTube exige un runtime JavaScript. " + _hint("node"))
+    name, path = runtime
+    return Check("runtime JS", True, version=f"{name} {_version_of(path, '--version')}")
 
 
 def versions() -> dict[str, str]:
@@ -98,15 +94,15 @@ def versions() -> dict[str, str]:
         except PackageNotFoundError:
             return ""
 
-    ffmpeg = shutil.which("ffmpeg")
-    runtime = js_runtime()
+    ffmpeg = binaries.find("ffmpeg")
+    runtime = binaries.js_runtime()
     return {
         "app": pkg("sona"),
         "python": platform.python_version(),
         "ytdlp": pkg("yt-dlp"),
         "ytdlpEjs": pkg("yt-dlp-ejs"),
         "ffmpeg": _version_of(ffmpeg) if ffmpeg else "",
-        "jsRuntime": f"{runtime} {_version_of(shutil.which(runtime) or runtime, '--version')}" if runtime else "",
+        "jsRuntime": f"{runtime[0]} {_version_of(runtime[1], '--version')}" if runtime else "",
     }
 
 

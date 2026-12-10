@@ -9,16 +9,14 @@ import array
 import json
 import re
 import subprocess
-import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import formats
+from . import formats, procs
 from .cancel import CancelToken, Cancelled
 from .validation import InvalidInput
 
-_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 PEAKS_RATE = 8000
 PEAKS_MAX_SAMPLES = 8_000_000  # ~16 Mo de PCM, quelle que soit la durée
 
@@ -63,16 +61,22 @@ def fade_filters(spec: "ExportSpec") -> list[str]:
     return filters
 
 
+def _missing(name: str) -> AudioError:
+    from . import binaries
+
+    if binaries.is_bundled():
+        return AudioError(f"{name} est introuvable dans l'application : réinstallez Sona.")
+    return AudioError(f"{name} est introuvable : installez ffmpeg.")
+
+
 def _run(args: list[str], timeout: float = 120, token: CancelToken | None = None) -> subprocess.CompletedProcess[bytes]:
     """Lance une commande (liste d'arguments, jamais de shell), tuable via `token`."""
     if token:
         token.check()
     try:
-        proc = subprocess.Popen(
-            args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_NO_WINDOW
-        )
+        proc = procs.popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except FileNotFoundError as exc:
-        raise AudioError(f"{args[0]} est introuvable : installez ffmpeg.") from exc
+        raise _missing(args[0]) from exc
     if token:
         token.register(proc)
     try:
@@ -196,8 +200,10 @@ def compute_hires_peaks(
     bucket = rate // per_second
     args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
             "-map", "0:a:0", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"]
-    proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            creationflags=_NO_WINDOW)
+    try:
+        proc = procs.popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except FileNotFoundError as exc:
+        raise _missing(args[0]) from exc
     if token:
         token.register(proc)
     out = bytearray()
@@ -323,9 +329,10 @@ def export(
     source = probe(src)
     args = build_export_args(src, dst, spec, source.codec)
     length = spec.end - spec.start
-    proc = subprocess.Popen(
-        args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_NO_WINDOW
-    )
+    try:
+        proc = procs.popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except FileNotFoundError as exc:
+        raise _missing(args[0]) from exc
     if token:
         token.register(proc)
     assert proc.stdout is not None

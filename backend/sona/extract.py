@@ -13,10 +13,9 @@ import httpx
 import yt_dlp
 from yt_dlp.utils import DownloadCancelled, DownloadError, ExtractorError
 
-from . import netguard
+from . import binaries, netguard
 from .cancel import CancelToken, Cancelled
 from .config import settings
-from .doctor import js_runtime
 from .validation import InvalidInput, normalize_url
 
 MAX_PLAYLIST_ENTRIES = 200
@@ -92,7 +91,7 @@ class _SilentLogger:
 
 
 def _options(**extra: Any) -> dict[str, Any]:
-    runtime = js_runtime()
+    runtime = binaries.js_runtime()
     opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
@@ -111,7 +110,11 @@ def _options(**extra: Any) -> dict[str, Any]:
         "extractor_args": {"youtube": {"skip": ["hls", "translated_subs"]}},
     }
     if runtime:
-        opts["js_runtimes"] = {runtime: {}}
+        name, path = runtime
+        opts["js_runtimes"] = {name: {"path": path}}
+    ffmpeg = binaries.find("ffmpeg")
+    if ffmpeg:
+        opts["ffmpeg_location"] = ffmpeg
     opts.update(extra)
     return opts
 
