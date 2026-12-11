@@ -20,6 +20,7 @@ import {
   type SystemInfo,
   type UpdateStatus,
 } from '../settingsApi'
+import { revealScroll } from '../lib/reveal'
 import { sizeLabel } from './ExportPanel'
 import { AlertIcon, CheckIcon, CloseIcon } from './Icons'
 
@@ -43,6 +44,7 @@ type Props = {
 export function SettingsDialog({ open, onClose, queueBusy, onRestarted }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const [tab, setTab] = useState<Tab>('accounts')
+  const tabsRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const dialog = ref.current
@@ -50,6 +52,32 @@ export function SettingsDialog({ open, onClose, queueBusy, onRestarted }: Props)
     if (open && !dialog.open) dialog.showModal()
     if (!open && dialog.open) dialog.close()
   }, [open])
+
+  // Fenêtre étroite : la barre d'onglets défile. Un fondu signale les onglets cachés de chaque côté
+  // et l'onglet actif reste entièrement visible, hors du fondu.
+  const markTabEdges = useCallback(() => {
+    const bar = tabsRef.current
+    if (!bar) return
+    bar.dataset.moreStart = String(bar.scrollLeft > 1)
+    bar.dataset.moreEnd = String(bar.scrollLeft < bar.scrollWidth - bar.clientWidth - 1)
+  }, [])
+
+  useEffect(() => {
+    const bar = tabsRef.current
+    const active = bar?.querySelector<HTMLElement>('[aria-selected="true"]')
+    if (!bar || !active) return
+    markTabEdges()
+    const left = revealScroll(bar, { left: active.offsetLeft, width: active.offsetWidth }, 32)
+    if (left === null) return
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    bar.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' })
+  }, [open, tab, markTabEdges])
+
+  useEffect(() => {
+    if (!open) return
+    window.addEventListener('resize', markTabEdges)
+    return () => window.removeEventListener('resize', markTabEdges)
+  }, [open, markTabEdges])
 
   return (
     <dialog
@@ -68,7 +96,13 @@ export function SettingsDialog({ open, onClose, queueBusy, onRestarted }: Props)
             <h2 id="settings-title" className="sr-only">
               Réglages
             </h2>
-            <div className="segmented settings-tabs" role="tablist" aria-label="Réglages">
+            <div
+              ref={tabsRef}
+              className="segmented settings-tabs"
+              role="tablist"
+              aria-label="Réglages"
+              onScroll={markTabEdges}
+            >
               {TABS.map((t) => (
                 <button
                   key={t.id}

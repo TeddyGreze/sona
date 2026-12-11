@@ -5,7 +5,7 @@ import { itemStatus } from '../hooks/useQueue'
 import { bestSure, effectiveCover } from '../lib/match'
 import { effectiveMeta, isModified, type QueueItem, type Range } from '../lib/queue'
 import { formatDuration } from '../lib/time'
-import { AlertIcon, CheckIcon, ListIcon, ScissorsIcon } from './Icons'
+import { AlertIcon, CheckIcon, CloseIcon, ListIcon, ScissorsIcon } from './Icons'
 
 type Props = {
   item: QueueItem
@@ -176,7 +176,7 @@ export function QueueRow({ item, range, exportRow, onOpen, onRemove, onRetry, on
           </button>
         ) : null}
         <button type="button" className="icon-button is-remove" onClick={onRemove} aria-label={`Retirer ${title}`} title="Retirer">
-          <span aria-hidden>×</span>
+          <CloseIcon width={14} height={14} />
         </button>
       </span>
     </Reorder.Item>

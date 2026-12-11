@@ -3,7 +3,7 @@ import { useRef, type KeyboardEvent } from 'react'
 import type { SearchResult } from '../api'
 import type { SearchState } from '../hooks/useSearch'
 import { formatDuration } from '../lib/time'
-import { AlertIcon, CheckIcon } from './Icons'
+import { AlertIcon, CheckIcon, PlusIcon } from './Icons'
 
 type Props = {
   search: SearchState
@@ -91,7 +91,7 @@ export function SearchResults({ search, inQueue, onOpen, onAdd, onClose }: Props
                   aria-label={queued ? `${r.title} est déjà dans la file` : `Ajouter ${r.title} à la file`}
                   title={queued ? 'Déjà dans la file' : 'Ajouter à la file (Ctrl+Entrée)'}
                 >
-                  {queued ? <CheckIcon width={14} height={14} /> : <span aria-hidden>+</span>}
+                  {queued ? <CheckIcon width={14} height={14} /> : <PlusIcon width={16} height={16} />}
                 </button>
               </li>
             )

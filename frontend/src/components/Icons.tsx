@@ -127,6 +127,16 @@ export const CloseIcon = (p: P) => (
     <path d="M6 6l12 12M18 6 6 18" />
   </svg>
 )
+export const PlusIcon = (p: P) => (
+  <svg {...base(p)} strokeWidth={2.2}>
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+)
+export const MinusIcon = (p: P) => (
+  <svg {...base(p)} strokeWidth={2.2}>
+    <path d="M5 12h14" />
+  </svg>
+)
 export const GearIcon = (p: P) => (
   <svg {...base(p)} strokeWidth={1.8}>
     <circle cx="12" cy="12" r="3" />

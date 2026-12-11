@@ -432,15 +432,14 @@ kbd {
   width: 34px;
   height: 34px;
   margin-right: 8px;
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   border: 0;
   border-radius: 50%;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
-  font-size: 20px;
-  font-weight: 500;
-  line-height: 1;
   transition:
     background 0.15s ease,
     transform 0.15s var(--ease);
@@ -992,8 +991,6 @@ kbd {
 .icon-button.is-small {
   width: 26px;
   height: 26px;
-  font-size: 17px;
-  line-height: 1;
 }
 
 .zoombar-text {
@@ -1138,11 +1135,15 @@ kbd {
   }
 }
 
+/* Icônes SVG centrées par la boîte, pas par les métriques de police (identique sur tous les systèmes). */
 .icon-button {
   width: 34px;
   height: 34px;
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0;
   border: 0;
   border-radius: var(--r-control);
   background: transparent;
@@ -1974,8 +1975,6 @@ input:focus-visible + .check-box {
 }
 
 .icon-button.is-remove {
-  font-size: 20px;
-  line-height: 1;
   opacity: 0.6;
 }
 
@@ -2207,14 +2206,29 @@ input:focus-visible + .check-box {
   border-bottom: 0.5px solid var(--hairline);
 }
 
+/* Chaque onglet prend la largeur de son libellé ; si la fenêtre est trop étroite, la barre défile. */
 .settings-tabs {
-  width: 100%;
-  max-width: 360px;
+  position: relative;
+  max-width: 100%;
+  gap: 2px;
+}
+
+.settings-tabs[data-more-end='true'] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+.settings-tabs[data-more-start='true'] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
+}
+
+.settings-tabs[data-more-start='true'][data-more-end='true'] {
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
 }
 
 .settings-tabs button {
+  flex: none;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 14px;
   white-space: nowrap;
 }
 
@@ -2424,9 +2438,21 @@ input:focus-visible + .check-box {
     right: 10px;
   }
 
+  .settings-header {
+    grid-template-columns: minmax(0, 1fr) 34px;
+  }
+
+  .settings-header > span[aria-hidden] {
+    display: none;
+  }
+
+  .settings-tabs {
+    justify-self: start;
+  }
+
   .settings-tabs button {
     font-size: 13px;
-    padding: 0 4px;
+    padding: 0 12px;
   }
 }
 

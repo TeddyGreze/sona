@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { formatDuration, formatTime } from '../lib/time'
 import { clampView, type View } from '../lib/zoom'
+import { MinusIcon, PlusIcon } from './Icons'
 
 type MinimapProps = {
   peaks: number[]
@@ -116,10 +117,10 @@ export function ZoomBar(p: ZoomBarProps) {
       <span className="zoombar-controls">
         {p.loadingDetail ? <span className="spinner is-small" aria-label="Chargement du détail" /> : null}
         <button type="button" className="icon-button is-small" onClick={p.onZoomOut} disabled={!p.zoomed} aria-label="Dézoomer" title="Dézoomer (−)">
-          <span aria-hidden>−</span>
+          <MinusIcon width={14} height={14} />
         </button>
         <button type="button" className="icon-button is-small" onClick={p.onZoomIn} aria-label="Zoomer" title="Zoomer sur la tête de lecture (+, ou Ctrl + molette)">
-          <span aria-hidden>+</span>
+          <PlusIcon width={14} height={14} />
         </button>
         <button type="button" className="zoombar-text" onClick={p.onFitSelection} title="Cadrer la sélection (Z)">
           Sélection
