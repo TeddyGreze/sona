@@ -3,6 +3,9 @@ import type { BatchController } from '../hooks/useBatch'
 import type { ExportSettings } from '../hooks/useSettings'
 import { batchQualities, buildBatch } from '../lib/batch'
 import { canPickDirectory, pickDirectory } from '../lib/download'
+import { zipName } from '../lib/deliver'
+import { isDesktop } from '../lib/desktop'
+import { DownloadLink } from './DownloadLink'
 import type { AutoTrim, QueueItem } from '../lib/queue'
 import type { FormatId } from '../types'
 import { LoudnessSelect, LyricsSelect, shortFormatLabel, sizeLabel, Switch } from './ExportPanel'
@@ -192,7 +195,9 @@ export function BatchPanel({ items, settings, onSettings, batch, onApplySure }: 
         <div className="batch-actions">
           <button type="button" className="button is-primary is-large" disabled={!body} onClick={startZip}>
             <DownloadIcon width={18} height={18} />
-            {uids.length > 1 ? `Télécharger ${uids.length} pistes (.zip)` : 'Télécharger la piste prête'}
+            {isDesktop()
+              ? uids.length > 1 ? `Enregistrer ${uids.length} pistes (.zip)…` : 'Enregistrer la piste prête…'
+              : uids.length > 1 ? `Télécharger ${uids.length} pistes (.zip)` : 'Télécharger la piste prête'}
           </button>
           {folderSupported ? (
             <button type="button" className="button is-secondary is-large" disabled={!body} onClick={startFolder}>
@@ -228,9 +233,9 @@ export function BatchPanel({ items, settings, onSettings, batch, onApplySure }: 
             </span>
           </span>
           {run?.delivery === 'zip' && state.done > 1 ? (
-            <a className="button is-quiet" href={batchZipUrl(run.id)} download>
-              Télécharger à nouveau
-            </a>
+            <DownloadLink file={{ kind: 'zip', id: run.id, name: zipName(state.done), url: batchZipUrl(run.id) }}>
+              {isDesktop() ? 'Enregistrer…' : 'Télécharger à nouveau'}
+            </DownloadLink>
           ) : null}
         </div>
       ) : null}

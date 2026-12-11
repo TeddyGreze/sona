@@ -2,7 +2,9 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { createExport, exportFileUrl, exportLrcUrl, watchExport, type ExportBody } from '../api'
 import type { ExportSettings, LyricsMode } from '../hooks/useSettings'
-import { triggerDownload } from '../lib/download'
+import { deliverFile } from '../lib/deliver'
+import { isDesktop } from '../lib/desktop'
+import { DownloadLink } from './DownloadLink'
 import { effectiveQuality, exportNotes, type Loudness } from '../lib/quality'
 import type { ExportState, FormatOption, LoudnessResult, Meta, SourceInfo } from '../types'
 import { AlertIcon, CheckIcon, DownloadIcon } from './Icons'
@@ -28,11 +30,16 @@ export const sizeLabel = (bytes: number) =>
 
 export const shortFormatLabel = (f: FormatOption) => f.label.replace(' (AAC)', '').replace('Ogg Vorbis', 'Ogg')
 
+const lrcName = (filename?: string) => (filename ?? 'paroles').replace(/\.[^.]+$/, '') + '.lrc'
+
 export function ExportPanel(p: Props) {
   const { settings } = p
   const [job, setJob] = useState<{ id: string; state: ExportState } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const stopWatching = useRef<(() => void) | null>(null)
+  // Application de bureau : nom écrit par la boîte « Enregistrer » (null : boîte fermée sans enregistrer).
+  const [savedName, setSavedName] = useState<string | null>(null)
+  const delivered = useRef(new Set<string>())
 
   const format = p.formats.find((f) => f.id === settings.format) ?? p.formats[0]
   const fades = p.selection.fadeIn > 0 || p.selection.fadeOut > 0
@@ -76,12 +83,19 @@ export function ExportPanel(p: Props) {
     try {
       const { id } = await createExport(p.trackId, body)
       setJob({ id, state: { status: 'encoding', progress: 0, error: null } })
+      setSavedName(null)
       stopWatching.current?.()
       stopWatching.current = watchExport(
         id,
         (state) => {
           setJob({ id, state })
-          if (state.status === 'done') triggerDownload(exportFileUrl(id))
+          if (state.status === 'done' && !delivered.current.has(id)) {
+            delivered.current.add(id)
+            deliverFile({ kind: 'export', id, name: state.filename ?? 'export', url: exportFileUrl(id) }).then(
+              (name) => name !== undefined && setSavedName(name),
+              (e: Error) => setError(String(e.message ?? e)),
+            )
+          }
           if (state.status === 'error') setError(state.error)
         },
         (message) => {
@@ -107,20 +121,24 @@ export function ExportPanel(p: Props) {
           <span className="done-text">
             <strong>{job.state.filename}</strong>
             <span>
-              {job.state.size ? sizeLabel(job.state.size) : ''} dans vos téléchargements
+              {job.state.size ? sizeLabel(job.state.size) : ''}{' '}
+              {!isDesktop() ? 'dans vos téléchargements' : savedName ? 'enregistré' : 'pas encore enregistré'}
               {job.state.lyrics === 'synced' ? ', paroles synchronisées incluses' : job.state.lyrics === 'plain' ? ', paroles incluses' : ''}
               {loudnessLabel(job.state.loudness)}
             </span>
           </span>
           {job.state.lrc ? (
             // Second fichier : déclenché par un clic, donc jamais bloqué par le navigateur.
-            <a className="button is-quiet" href={exportLrcUrl(job.id)} download>
+            <DownloadLink file={{ kind: 'exportLrc', id: job.id, name: lrcName(job.state.filename), url: exportLrcUrl(job.id) }} onError={setError}>
               Paroles (.lrc)
-            </a>
+            </DownloadLink>
           ) : null}
-          <a className="button is-quiet" href={exportFileUrl(job.id)} download>
-            Télécharger à nouveau
-          </a>
+          <DownloadLink
+            file={{ kind: 'export', id: job.id, name: job.state.filename ?? 'export', url: exportFileUrl(job.id) }}
+            onError={setError}
+          >
+            {isDesktop() ? 'Enregistrer…' : 'Télécharger à nouveau'}
+          </DownloadLink>
         </div>
       ) : (
         <button
@@ -137,7 +155,9 @@ export function ExportPanel(p: Props) {
             ) : (
               <>
                 <DownloadIcon width={18} height={18} />
-                {p.compact ? 'Télécharger cette piste seule' : `Télécharger le ${shortFormatLabel(format)}`}
+                {isDesktop()
+                  ? p.compact ? 'Enregistrer cette piste seule…' : `Enregistrer le ${shortFormatLabel(format)}…`
+                  : p.compact ? 'Télécharger cette piste seule' : `Télécharger le ${shortFormatLabel(format)}`}
               </>
             )}
           </span>

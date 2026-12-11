@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type FormEvent } from 'react'
 import { extractUrls } from '../lib/urls'
+import { isDesktop, pasteText } from '../lib/desktop'
 import { LinkIcon } from './Icons'
 
 type Props = {
@@ -21,7 +22,8 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
 export function UrlBar({ compact, error, notice, searching = false, onEscape, quiet = false, onSubmit }: Props) {
   const [value, setValue] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
-  const canPasteButton = typeof navigator !== 'undefined' && !!navigator.clipboard?.readText
+  // WKWebView et WebKitGTK ne permettent pas toujours de lire le presse-papiers : l'enveloppe s'en charge.
+  const canPasteButton = isDesktop() || (typeof navigator !== 'undefined' && !!navigator.clipboard?.readText)
 
   const submit = (text: string) => {
     const clean = text.trim()
@@ -82,7 +84,7 @@ export function UrlBar({ compact, error, notice, searching = false, onEscape, qu
 
   const pasteFromClipboard = async () => {
     try {
-      const text = await navigator.clipboard.readText()
+      const text = isDesktop() ? await pasteText() : await navigator.clipboard.readText()
       if (text.trim()) submit(text)
       else inputRef.current?.focus()
     } catch {

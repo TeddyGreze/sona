@@ -171,7 +171,11 @@ def serve() -> None:
         if server:
             server.should_exit = True
 
-    app = create_app(app_settings, restart=request_restart)
+    def request_stop() -> None:
+        if server:
+            server.should_exit = True
+
+    app = create_app(app_settings, restart=request_restart, stop=request_stop)
     config = uvicorn.Config(
         app, host=app_settings.host, port=app_settings.port, log_level="warning", timeout_graceful_shutdown=2
     )

@@ -1,0 +1,39 @@
+[package]
+name = "sona"
+version = "0.1.0"
+description = "Sona : téléchargement et découpe audio, en local"
+authors = ["Teddy Greze"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "sona_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Requêtes vers le backend local uniquement (http://127.0.0.1) : pas de TLS.
+ureq = { version = "2", default-features = false, features = ["json"] }
+getrandom = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+win32job = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

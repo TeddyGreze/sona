@@ -14,11 +14,13 @@ import { useQueue } from './hooks/useQueue'
 import { useSearch } from './hooks/useSearch'
 import { useSettings } from './hooks/useSettings'
 import { openDecision } from './lib/open'
+import { useDesktopShell } from './hooks/useDesktopShell'
 import { canonicalKey, extractUrls } from './lib/urls'
 
 const EASE = [0.32, 0.72, 0, 1] as const
 
 export default function App() {
+  useDesktopShell()
   const queue = useQueue()
   const batch = useBatch()
   const [settings, updateSettings] = useSettings()

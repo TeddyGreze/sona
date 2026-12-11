@@ -1,3 +1,6 @@
+import { batchFileUrl, batchLrcUrl } from '../api'
+import { isDesktop, pickDesktopFolder } from './desktop'
+
 /** Déclenche le téléchargement d'une URL locale (réponse « attachment ») sans quitter la page. */
 export function triggerDownload(url: string) {
   const a = document.createElement('a')
@@ -14,12 +17,34 @@ export type DirectoryHandle = {
   getFileHandle: (name: string, options?: { create?: boolean }) => Promise<FileHandle>
 }
 
-export const canPickDirectory = () => typeof window !== 'undefined' && 'showDirectoryPicker' in window
+/** Dossier choisi pour un lot : chaque fichier y est écrit dès qu'il est prêt. Renvoie le nom réellement écrit. */
+export type Folder = {
+  name: string
+  save: (batchId: string, index: number, item: BatchFileInfo) => Promise<string>
+}
+type BatchFileInfo = { filename: string; baseName?: string; lrcName?: string | null }
+
+export const canPickDirectory = () =>
+  isDesktop() || (typeof window !== 'undefined' && 'showDirectoryPicker' in window)
 
 /** Ouvre le sélecteur de dossier ; à appeler directement dans le gestionnaire du clic (activation utilisateur). */
-export function pickDirectory(): Promise<DirectoryHandle> {
+export function pickDirectory(): Promise<Folder> {
+  if (isDesktop()) return pickDesktopFolder()
   const picker = (window as unknown as { showDirectoryPicker: (o: object) => Promise<DirectoryHandle> }).showDirectoryPicker
-  return picker({ id: 'sona', mode: 'readwrite', startIn: 'music' })
+  return picker({ id: 'sona', mode: 'readwrite', startIn: 'music' }).then(browserFolder)
+}
+
+/** Dossier du navigateur (Chrome, Edge) : le fichier est téléchargé puis écrit par l'API File System Access. */
+export function browserFolder(dir: DirectoryHandle): Folder {
+  return {
+    name: dir.name,
+    save: async (batchId, index, item) => {
+      const name = await saveToDirectory(dir, batchFileUrl(batchId, index), folderName(item))
+      // Le .lrc prend le même nom de base que l'audio réellement écrit.
+      if (item.lrcName) await saveToDirectory(dir, batchLrcUrl(batchId, index), name.replace(/\.[^.]+$/, '.lrc'))
+      return name
+    },
+  }
 }
 
 async function exists(dir: DirectoryHandle, name: string): Promise<boolean> {

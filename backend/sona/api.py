@@ -59,6 +59,14 @@ DEV_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
 # Politique de contenu : scripts uniquement depuis l'appli ; styles inline permis (animations de
 # motion, positions calculées de la forme d'onde) ; images https (miniatures des plateformes) ;
 # audio local ou blob (pré-écoute) ; aucun cadre, aucun plugin.
+# Dans l'application de bureau, la page parle aussi à l'enveloppe Tauri par son canal IPC.
+TAURI_IPC = "ipc: http://ipc.localhost"
+
+
+def content_policy(desktop: bool = False) -> str:
+    return CSP.replace("connect-src 'self'", f"connect-src 'self' {TAURI_IPC}") if desktop else CSP
+
+
 CSP = "; ".join([
     "default-src 'self'",
     "script-src 'self'",
@@ -160,6 +168,11 @@ class SettingsBody(BaseModel):
     metadata: MetadataSettingsBody | None = None
 
 
+class CspReportBody(BaseModel):
+    directive: str = Field(min_length=1, max_length=100)
+    blocked: str = Field(default="", max_length=300)
+
+
 class DesktopSaveBody(BaseModel):
     kind: Literal["export", "exportLrc", "batchFile", "batchLrc", "zip"]
     id: str = Field(pattern=r"^[0-9a-f]{32}$")
@@ -170,6 +183,7 @@ class DesktopSaveBody(BaseModel):
 class DesktopFolderBody(BaseModel):
     batchId: str = Field(pattern=r"^[0-9a-f]{32}$")
     dir: str = Field(min_length=1, max_length=4096)
+    index: int | None = Field(default=None, ge=0)  # un seul fichier (écriture au fil de l'eau), sinon tout le lot
 
 
 class CookieFileBody(BaseModel):
@@ -237,6 +251,7 @@ def create_app(
     userdata: UserData | None = None,
     restart: Callable[[], None] | None = None,
     updates: updater.Updater | None = None,
+    stop: Callable[[], None] | None = None,
 ) -> FastAPI:
     store = JobStore()
     userdata = userdata or UserData()
@@ -267,11 +282,13 @@ def create_app(
 
     app = FastAPI(title="Music", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.jobs = store
+    headers = {**SECURITY_HEADERS, "Content-Security-Policy": content_policy(bool(settings.desktop_token))}
+    csp_violations = [0]
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
         response = await _guard(request, call_next)
-        response.headers.update(SECURITY_HEADERS)
+        response.headers.update(headers)
         return response
 
     async def _guard(request: Request, call_next):
@@ -413,7 +430,15 @@ def create_app(
             "cache": {"bytes": await asyncio.to_thread(cache.size), "path": str(settings.cache_dir)},
             "dataDir": str(userdata.root),
             "errors": recent_errors.list(),
+            "cspViolations": csp_violations[0],
         }
+
+    @app.post("/api/diagnostics/csp", status_code=204)
+    async def csp_report(body: CspReportBody) -> Response:
+        """Violation de CSP vue par la page : comptée (tests de fumée sur chaque WebView) et journalisée."""
+        csp_violations[0] += 1
+        recent_errors.record("CSP", f"{body.directive} {body.blocked}".strip())
+        return Response(status_code=204)
 
     @app.post("/api/system/cache/clear")
     async def clear_cache() -> dict:
@@ -747,15 +772,29 @@ def create_app(
                 src.unlink(missing_ok=True)
         return {"path": str(dest), "name": dest.name}
 
+    @app.post("/api/desktop/shutdown", status_code=202, dependencies=[Depends(require_desktop)])
+    async def desktop_shutdown() -> JSONResponse:
+        """Fermeture de la fenêtre : annule les tâches (ffmpeg compris) puis arrête le serveur."""
+        if stop is None:
+            raise HTTPException(409, "Arrêt indisponible.")
+
+        def go() -> None:
+            store.cancel_all()
+            stop()
+
+        asyncio.get_running_loop().call_later(0.1, go)
+        return JSONResponse({"stopping": True}, status_code=202)
+
     @app.post("/api/desktop/save-folder", dependencies=[Depends(require_desktop)])
     async def desktop_save_folder(body: DesktopFolderBody) -> dict[str, object]:
         folder = desktop.target_dir(body.dir)
         batch = get_batch(body.batchId)
         cache.touch(body.batchId)
+        items = batch.items if body.index is None else [batch_item(batch, body.index)]
 
         def write_all() -> list[str]:
             saved = []
-            for item in batch.items:
+            for item in items:
                 if item.status != "done" or not item.file or not item.file.exists():
                     continue
                 name = desktop.free_name(folder, item.base_name or item.name)
@@ -764,6 +803,8 @@ def create_app(
                 if item.lrc and item.lrc.exists():
                     lrc = desktop.free_name(folder, name.rsplit(".", 1)[0] + ".lrc")
                     desktop.copy_atomic(item.lrc, folder / lrc)
+                    if body.index is not None:
+                        saved.append(lrc)
             return saved
 
         try:

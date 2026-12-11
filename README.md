@@ -144,6 +144,15 @@ $env:SONA_DEV=1; uv run sona --no-browser   # API sur :8765, autorise l'origine 
 npm --prefix frontend run dev                 # interface avec rechargement à chaud sur :5173 (proxy vers l'API)
 ```
 
+**Application de bureau (en cours, branche `desktop`).** Une fenêtre Tauri 2 au-dessus du même serveur : il faut en
+plus [Rust](https://rustup.rs/) et, sous Windows, les Build Tools C++ de Visual Studio.
+
+```powershell
+npm --prefix frontend run build                            # l'interface servie par le backend
+cargo run --manifest-path desktop/src-tauri/Cargo.toml     # fenêtre Sona ; le backend est lancé via uv
+cargo test --manifest-path desktop/src-tauri/Cargo.toml    # règles de sécurité de l'enveloppe
+```
+
 Architecture : `backend/sona` (FastAPI ; `extract` = yt-dlp en bibliothèque, `audio` = ffmpeg, `tags` = mutagen,
 `smart` = suggestions, `pipeline` = orchestration, `api` = routes + SSE) et `frontend/src` (React + TypeScript).
 La conception est décrite dans `docs/specs/`.

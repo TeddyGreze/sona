@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { batchFileUrl, batchLrcUrl, batchZipUrl, cancelBatch, createBatch, watchBatch, type BatchBody } from '../api'
-import { folderName, saveToDirectory, triggerDownload, type DirectoryHandle } from '../lib/download'
+import { batchFileUrl, batchZipUrl, cancelBatch, createBatch, watchBatch, type BatchBody } from '../api'
+import { deliverFile, zipName } from '../lib/deliver'
+import type { Folder } from '../lib/download'
 import type { BatchItemState, BatchState } from '../types'
 
 export type Delivery = 'zip' | 'folder'
@@ -14,7 +15,7 @@ type Run = {
   id: string
   uids: string[]
   delivery: Delivery
-  dir: DirectoryHandle | null
+  dir: Folder | null
   state: BatchState | null
 }
 
@@ -44,12 +45,8 @@ export function useBatch() {
         const dir = r.dir
         setSaved((s) => ({ ...s, [uid]: { status: 'writing' } }))
         writes.current = writes.current.then(() =>
-          saveToDirectory(dir, batchFileUrl(r.id, index), folderName(item))
-            .then(async (name) => {
-              // Le .lrc prend le même nom de base que l'audio réellement écrit.
-              if (item.lrcName) await saveToDirectory(dir, batchLrcUrl(r.id, index), name.replace(/\.[^.]+$/, '.lrc'))
-              return name
-            })
+          dir
+            .save(r.id, index, item)
             .then(
               (name) => setSaved((s) => ({ ...s, [uid]: { status: 'written', name } })),
               (e: Error) => setSaved((s) => ({ ...s, [uid]: { status: 'failed', message: e.message } })),
@@ -58,17 +55,21 @@ export function useBatch() {
       } else if (r.uids.length === 1 && state.status !== 'running') {
         // Relance d'une seule piste : le fichier lui-même plutôt qu'une archive d'un fichier.
         handled.current.add(key)
-        triggerDownload(batchFileUrl(r.id, index))
+        deliverFile({ kind: 'batchFile', id: r.id, index, name: item.filename, url: batchFileUrl(r.id, index) }).catch((e: Error) =>
+          setError(String(e.message ?? e)),
+        )
       }
     })
     if (r.delivery === 'zip' && r.uids.length > 1 && state.status === 'done' && state.done > 0 && !handled.current.has(r.id)) {
       handled.current.add(r.id)
-      triggerDownload(batchZipUrl(r.id))
+      deliverFile({ kind: 'zip', id: r.id, name: zipName(state.done), url: batchZipUrl(r.id) }).catch((e: Error) =>
+        setError(String(e.message ?? e)),
+      )
     }
   }, [])
 
   const launch = useCallback(
-    async (body: BatchBody, uids: string[], delivery: Delivery, dir: DirectoryHandle | null, asRetry: boolean) => {
+    async (body: BatchBody, uids: string[], delivery: Delivery, dir: Folder | null, asRetry: boolean) => {
       setError(null)
       const { id } = await createBatch(body)
       const base: Run = { id, uids, delivery, dir, state: null }
@@ -91,7 +92,7 @@ export function useBatch() {
 
   /** `dir` doit avoir été obtenu dans le gestionnaire du clic, avant tout appel réseau. */
   const start = useCallback(
-    (body: BatchBody, uids: string[], delivery: Delivery, dir: DirectoryHandle | null = null) =>
+    (body: BatchBody, uids: string[], delivery: Delivery, dir: Folder | null = null) =>
       launch(body, uids, delivery, dir, false).catch((e: Error) => setError(e.message)),
     [launch],
   )

@@ -140,3 +140,20 @@ def test_batch_state_gives_the_page_the_unnumbered_name(client):
     items = events(client, f"/api/batches/{batch_id}/events")[-1]["items"]
     assert [i["filename"] for i in items] == ["Daft Punk - One More Time.mp3", "Daft Punk - One More Time (2).mp3"]
     assert [i["baseName"] for i in items] == ["Daft Punk - One More Time.mp3"] * 2
+
+
+def test_save_one_batch_file_into_a_folder(app, tmp_path):
+    """Écriture au fil de l'eau : chaque fichier du lot part dans le dossier dès qu'il est prêt."""
+    batch_id = done_batch(app)
+    folder = tmp_path / "Musique"
+    folder.mkdir()
+    for index in (1, 0):
+        res = app.post("/api/desktop/save-folder", json={"batchId": batch_id, "dir": str(folder), "index": index}, headers=AUTH)
+        assert res.status_code == 200, res.text
+    assert sorted(p.name for p in folder.iterdir()) == ["Daft Punk - One More Time (2).mp3", "Daft Punk - One More Time.mp3"]
+
+
+def test_unknown_batch_index_is_404(app, tmp_path):
+    batch_id = done_batch(app)
+    res = app.post("/api/desktop/save-folder", json={"batchId": batch_id, "dir": str(tmp_path), "index": 9}, headers=AUTH)
+    assert res.status_code == 404
