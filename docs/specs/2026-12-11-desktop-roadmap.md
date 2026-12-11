@@ -25,6 +25,18 @@ Validée le 11 décembre 2026, sur la branche `desktop`. `main` reste intact jus
   au premier lancement ; si le déplacement échoue, l'ancien dossier reste utilisé.
 - **Hors périmètre** : mise à jour automatique de Sona elle-même.
 
+## Décisions prises en cours de route (lot 3)
+
+- **Runtime JS : Deno.** Mesuré sur 3 vidéos YouTube, cache de yt-dlp compris : QuickJS-ng 6,8 à 7,1 s par
+  analyse, Deno 3,4 à 4,7 s, Node 3,4 à 4,0 s. Le surcoût de QuickJS-ng (2,5 à 3,5 s) dépasse le seuil de 2 s.
+- **Installation Windows pour tous les utilisateurs** (Program Files, autorisation administrateur) : en mode
+  « utilisateur courant », Tauri installe dans `%LOCALAPPDATA%\Sona`, qui est le dossier des données (cookies
+  compris). Programmes et données restent ainsi séparés ; le zip portable sert les PC sans droits d'administration.
+- **Commande de maintenance** `sona-backend --ytdlp-install <version> <résultat>` : installe une version précise
+  de yt-dlp avec les mêmes vérifications (support, essais de retour arrière).
+- **Poids mesuré** (Windows) : installateur 117 Mo, zip 154 Mo, 346 Mo installés, dont FFmpeg 161 Mo (codecs
+  vidéo inutiles à Sona : un FFmpeg audio sur mesure le réduirait fortement) et Deno 97 Mo.
+
 ## Lots
 
 1. **Socle, en mode dev** : résolution des binaires (`binaries.py`), lancement des sous-processus sans console,

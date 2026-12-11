@@ -153,6 +153,16 @@ cargo run --manifest-path desktop/src-tauri/Cargo.toml     # fenêtre Sona ; le 
 cargo test --manifest-path desktop/src-tauri/Cargo.toml    # règles de sécurité de l'enveloppe
 ```
 
+Fabriquer l'application autonome (Windows) :
+
+```powershell
+npm --prefix frontend run build
+python desktop/scripts/fetch_binaries.py windows-x86_64 desktop/src-tauri/resources/bin   # ffmpeg LGPL + Deno, SHA-256 vérifiés
+uv run python desktop/scripts/build_backend.py              # backend figé (PyInstaller --onedir, sans console)
+npm --prefix desktop ci; npm --prefix desktop run tauri build   # installateur NSIS
+python desktop/scripts/make_portable.py                     # zip portable
+```
+
 Architecture : `backend/sona` (FastAPI ; `extract` = yt-dlp en bibliothèque, `audio` = ffmpeg, `tags` = mutagen,
 `smart` = suggestions, `pipeline` = orchestration, `api` = routes + SSE) et `frontend/src` (React + TypeScript).
 La conception est décrite dans `docs/specs/`.

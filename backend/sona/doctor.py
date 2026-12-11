@@ -75,12 +75,19 @@ def check_ytdlp(version: str | None = None, today: date | None = None) -> Check:
     return Check("yt-dlp", True, version, hint=YTDLP_UPDATE_HINT)
 
 
+def _runtime_label(name: str, path: str) -> str:
+    """« deno 2.9.9 » : le nom une seule fois, sans les précisions entre parenthèses."""
+    version = _version_of(path, "--version").split(" (")[0].strip()
+    if version.lower().startswith(name.lower()):
+        version = version[len(name):].strip()
+    return f"{name} {version}".strip()
+
+
 def check_js_runtime() -> Check:
     runtime = binaries.js_runtime()
     if not runtime:
         return Check("runtime JS", False, hint="YouTube exige un runtime JavaScript. " + _hint("node"))
-    name, path = runtime
-    return Check("runtime JS", True, version=f"{name} {_version_of(path, '--version')}")
+    return Check("runtime JS", True, version=_runtime_label(*runtime))
 
 
 def versions() -> dict[str, str]:
@@ -102,7 +109,7 @@ def versions() -> dict[str, str]:
         "ytdlp": pkg("yt-dlp"),
         "ytdlpEjs": pkg("yt-dlp-ejs"),
         "ffmpeg": _version_of(ffmpeg) if ffmpeg else "",
-        "jsRuntime": f"{runtime[0]} {_version_of(runtime[1], '--version')}" if runtime else "",
+        "jsRuntime": _runtime_label(*runtime) if runtime else "",
     }
 
 

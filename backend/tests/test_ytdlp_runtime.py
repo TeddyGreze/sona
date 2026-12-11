@@ -274,3 +274,23 @@ def test_installed_app_uses_the_autonomous_updater(tmp_path, monkeypatch):
     with TestClient(create_app(Settings(cache_dir=tmp_path / "c", port=8765)), base_url="http://127.0.0.1:8765") as c:
         body = c.get("/api/system/ytdlp").json()
     assert body["supported"] is True and body["source"] in ("bundled", "update")
+
+
+def test_maintenance_command_installs_a_given_version(tmp_path, monkeypatch):
+    """`sona-backend --ytdlp-install <version> <résultat>` : mêmes vérifications, résultat écrit dans un fichier."""
+    from sona import frozen_entry
+
+    calls = []
+    monkeypatch.setattr(rt.RuntimeStore, "default", classmethod(lambda cls: cls(tmp_path / "runtime")))
+    monkeypatch.setattr(rt.RuntimeUpdater, "install", lambda self, version: calls.append(version) or version)
+    result = tmp_path / "r.json"
+    with pytest.raises(SystemExit) as exit_info:
+        frozen_entry.main(["--ytdlp-install", "2026.11.20", str(result)])
+    assert exit_info.value.code == 0 and calls == ["2026.11.20"]
+    assert json.loads(result.read_text(encoding="utf-8")) == {"ok": True, "version": "2026.11.20"}
+
+    monkeypatch.setattr(rt.RuntimeUpdater, "install", lambda self, version: (_ for _ in ()).throw(rt.UpdateError("refusée")))
+    with pytest.raises(SystemExit) as exit_info:
+        frozen_entry.main(["--ytdlp-install", "2026.11.20", str(result)])
+    assert exit_info.value.code == 1
+    assert json.loads(result.read_text(encoding="utf-8")) == {"ok": False, "error": "refusée"}

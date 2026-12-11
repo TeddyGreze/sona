@@ -1,0 +1,20 @@
+{
+  "_doc": "Binaires embarqués dans l'application, par cible. Versions et SHA-256 épinglés ; vérifiés par scripts/fetch_binaries.py. Runtime JS : Deno (QuickJS-ng mesuré 2,5 à 3,5 s plus lent par analyse YouTube).",
+  "windows-x86_64": [
+    {
+      "name": "ffmpeg",
+      "version": "n8.1.4-18-g22b33bc196 (LGPL, partagé)",
+      "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n8.1.4-18-g22b33bc196-win64-lgpl-shared-8.1.zip",
+      "sha256": "a7d6e31fcb430c7c1dfcfd476b587b33be5a5e32e68c00258995787849b44784",
+      "extract": {"*/bin/ffmpeg.exe": "", "*/bin/ffprobe.exe": "", "*/bin/*.dll": ""},
+      "licenses": {"*/LICENSE.txt": "ffmpeg-LICENSE.txt"}
+    },
+    {
+      "name": "deno",
+      "version": "2.9.9",
+      "url": "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip",
+      "sha256": "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade",
+      "extract": {"deno.exe": ""}
+    }
+  ]
+}
