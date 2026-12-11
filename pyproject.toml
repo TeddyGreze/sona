@@ -12,6 +12,7 @@ dependencies = [
     "mutagen>=1.47",
     "pillow>=11",
     "httpx>=0.28",
+    "packaging>=24",
 ]
 
 [project.scripts]
@@ -20,6 +21,7 @@ sona = "sona.main:main"
 [dependency-groups]
 dev = [
     "playwright>=1.65.3",
+    "pyinstaller>=6.10",
     "pytest>=8",
     "pytest-asyncio>=0.24",
 ]

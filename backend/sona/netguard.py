@@ -73,18 +73,28 @@ def guard_socket(sock: socket.socket) -> socket.socket:
     return sock
 
 
-_installed = False
-
-
 def install_ytdlp_guard() -> None:
     """Enveloppe la création des connexions des deux moteurs HTTP de yt-dlp.
 
     - moteur « urllib » : yt-dlp/networking/_urllib.create_connection (assigné à chaque connexion) ;
     - moteur « requests » (préféré) : urllib3.util.connection.create_connection.
+
+    Appliquée au module réellement chargé (copie embarquée ou mise à jour), sans jamais envelopper deux fois.
     """
-    global _installed
-    if _installed:
-        return
+    for module in _ytdlp_connection_modules():
+        original = module.create_connection
+        if getattr(original, "_sona_guard", False):
+            continue
+
+        def guarded(*args: Any, _original: Callable[..., socket.socket] = original, **kwargs: Any) -> socket.socket:
+            return guard_socket(_original(*args, **kwargs))
+
+        guarded._sona_guard = True  # type: ignore[attr-defined]
+        guarded.__wrapped__ = original  # type: ignore[attr-defined]
+        module.create_connection = guarded
+
+
+def _ytdlp_connection_modules() -> list[Any]:
     from yt_dlp.networking import _urllib
 
     modules: list[Any] = [_urllib]
@@ -94,14 +104,15 @@ def install_ytdlp_guard() -> None:
         modules.append(urllib3.util.connection)
     except ImportError:  # pragma: no cover - requests/urllib3 absents
         pass
-    for module in modules:
-        original = module.create_connection
+    return modules
 
-        def guarded(*args: Any, _original: Callable[..., socket.socket] = original, **kwargs: Any) -> socket.socket:
-            return guard_socket(_original(*args, **kwargs))
 
-        module.create_connection = guarded
-    _installed = True
+def ytdlp_guard_active() -> bool:
+    """La garde est-elle en place sur les moteurs de la copie de yt-dlp chargée ?"""
+    try:
+        return all(getattr(m.create_connection, "_sona_guard", False) for m in _ytdlp_connection_modules())
+    except (ImportError, AttributeError):
+        return False
 
 
 def _default_transport() -> httpx.BaseTransport | None:

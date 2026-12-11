@@ -113,3 +113,20 @@ def test_create_track_rejects_local_hostname(fake_dns):
     with TestClient(create_app(Settings(port=8765)), base_url="http://127.0.0.1:8765") as c:
         res = c.post("/api/tracks", json={"url": "http://evil.test/video"})
     assert res.status_code == 422 and "locale" in res.json()["detail"]
+
+
+def test_guard_follows_the_yt_dlp_copy_actually_loaded():
+    """Retour à la version embarquée après l'échec d'une mise à jour : la garde doit s'appliquer au module
+    réellement chargé, pas seulement au premier."""
+    import urllib3.util.connection
+    from yt_dlp.networking import _urllib
+
+    netguard.install_ytdlp_guard()
+    assert netguard.ytdlp_guard_active()
+    for module in (_urllib, urllib3.util.connection):  # une autre copie des modules, sans la garde
+        module.create_connection = module.create_connection.__wrapped__
+    assert not netguard.ytdlp_guard_active()
+    netguard.install_ytdlp_guard()
+    assert netguard.ytdlp_guard_active()
+    netguard.install_ytdlp_guard()  # idempotent : pas de double enveloppe
+    assert not getattr(getattr(_urllib.create_connection, "__wrapped__", None), "_sona_guard", False)
