@@ -1,6 +1,6 @@
 [package]
 name = "sona"
-version = "0.1.0"
+version = "1.0.0"
 description = "Sona : téléchargement et découpe audio, en local"
 authors = ["Teddy Greze"]
 license = "MIT"
