@@ -51,7 +51,7 @@ jobs:
       - name: Python
         run: |
           uv sync --frozen
-          uv run pytest -q
+          timeout 1200 bash desktop/scripts/ci_step.sh "Tests Python" uv run pytest -q -o faulthandler_timeout=120 --durations=10
       - name: Interface
         run: |
           npm --prefix frontend ci
@@ -95,8 +95,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
-            patchelf file xvfb libfuse2 gstreamer1.0-plugins-base gstreamer1.0-plugins-good libgstreamer1.0-dev
+          bash desktop/scripts/ci_step.sh "Dépendances Linux" sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf file xvfb libfuse2 \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good libgstreamer1.0-dev
       - name: Binaires épinglés (cache)
         uses: actions/cache@v4
         with:
@@ -108,21 +109,27 @@ jobs:
           npm --prefix frontend ci
           npm --prefix frontend run build
       - name: Binaires embarqués (ffmpeg, ffprobe, Deno ; SHA-256 vérifiés)
-        run: uv run --frozen python desktop/scripts/fetch_binaries.py ${{ matrix.target }} desktop/src-tauri/resources
+        run: bash desktop/scripts/ci_step.sh "Binaires embarqués" uv run --frozen python desktop/scripts/fetch_binaries.py ${{ matrix.target }} desktop/src-tauri/resources
       - name: Backend figé (PyInstaller --onedir)
         run: |
           uv sync --frozen
-          uv run --frozen python desktop/scripts/build_backend.py
+          bash desktop/scripts/ci_step.sh "Backend figé" uv run --frozen python desktop/scripts/build_backend.py
       - name: Signature ad-hoc des binaires embarqués (macOS)
         if: runner.os == 'macOS'
         run: |
-          find desktop/src-tauri/resources -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.so' \) -print0 \
-            | xargs -0 -n 50 codesign --force --deep -s -
+          # Uniquement les vrais binaires Mach-O (exécutables, .dylib, .so) : codesign refuse les autres fichiers.
+          find desktop/src-tauri/resources -type f -print0 | while IFS= read -r -d '' f; do
+            if file -b "$f" | grep -q 'Mach-O'; then echo "$f"; fi
+          done > macho.txt
+          echo "$(wc -l < macho.txt) binaires Mach-O à signer"
+          bash desktop/scripts/ci_step.sh "Signature ad-hoc" bash -c 'while IFS= read -r f; do codesign --force --deep -s - "$f" || exit 1; done < macho.txt'
+          bash desktop/scripts/ci_step.sh "Vérification des signatures" bash -c 'while IFS= read -r f; do codesign --verify --strict "$f" || exit 1; done < macho.txt'
+
       - name: Application (Tauri)
         working-directory: desktop
         run: |
           npm ci
-          npx tauri build
+          bash ../desktop/scripts/ci_step.sh "Application Tauri" npx tauri build
       - name: Zip portable (Windows)
         if: runner.os == 'Windows'
         run: uv run --frozen python desktop/scripts/make_portable.py

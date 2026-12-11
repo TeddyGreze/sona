@@ -52,6 +52,6 @@ exe = EXE(
     name="sona-backend",
     console=False,  # jamais de fenêtre de console
     upx=False,      # UPX multiplie les faux positifs antivirus
-    icon=str(ROOT / "desktop" / "src-tauri" / "icons" / "icon.ico"),
+    icon=str(ROOT / "desktop" / "src-tauri" / "icons" / "icon.ico") if sys.platform == "win32" else None,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="sona-backend", upx=False)

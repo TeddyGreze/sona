@@ -157,7 +157,12 @@ def close(app: subprocess.Popen, how: str) -> str:
     if how == "windows":  # WM_CLOSE, comme le bouton de fermeture
         subprocess.run(["taskkill", "/PID", str(app.pid)], capture_output=True, check=False)
     elif how == "macos":  # même chemin que ⌘Q
-        subprocess.run(["osascript", "-e", 'tell application id "io.github.teddygreze.sona" to quit'], capture_output=True, timeout=30, check=False)
+        try:
+            subprocess.run(["osascript", "-e", 'tell application id "io.github.teddygreze.sona" to quit'],
+                           capture_output=True, timeout=30, check=False)
+        except subprocess.TimeoutExpired:  # autorisation d'automatisation refusée ou en attente : signal
+            how = "signal (osascript bloqué)"
+            app.send_signal(signal.SIGTERM)
     else:
         app.send_signal(signal.SIGTERM)
     try:
