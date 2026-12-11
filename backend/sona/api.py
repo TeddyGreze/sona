@@ -10,6 +10,7 @@ import time
 import json
 import re
 import shutil
+import sys
 import threading
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -22,7 +23,7 @@ from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import audio, covers, desktop, doctor, extract, metadata, netguard, updater
+from . import audio, covers, desktop, doctor, extract, metadata, netguard, updater, ytdlp_runtime
 from .cache import Cache
 from .config import Settings
 from .jobs import JobStore
@@ -250,13 +251,17 @@ def create_app(
     settings: Settings,
     userdata: UserData | None = None,
     restart: Callable[[], None] | None = None,
-    updates: updater.Updater | None = None,
+    updates: updater.Updater | ytdlp_runtime.RuntimeUpdater | None = None,
     stop: Callable[[], None] | None = None,
 ) -> FastAPI:
     store = JobStore()
     userdata = userdata or UserData()
     started_at = time.time()
-    updates = updates or updater.Updater(updater.find_project_root(), userdata.root)
+    if updates is None:
+        if getattr(sys, "frozen", False):  # application installée : pas de uv, mise à jour autonome
+            updates = ytdlp_runtime.RuntimeUpdater(ytdlp_runtime.RuntimeStore(userdata.root / "runtime" / "yt-dlp"))
+        else:
+            updates = updater.Updater(updater.find_project_root(), userdata.root)
     rt = Runtime.create(settings, userdata)
     searcher = SearchService()
     cache = Cache(settings.cache_dir, settings.ttl_s, settings.max_cache_bytes)
