@@ -120,6 +120,8 @@ export type BatchItemState = {
   progress: number
   error: string | null
   filename: string
+  /** Nom avant la numérotation des doublons du lot : l'enregistrement dans un dossier numérote une seule fois. */
+  baseName?: string
   size?: number
   lrcName?: string | null
   loudness?: LoudnessResult | null

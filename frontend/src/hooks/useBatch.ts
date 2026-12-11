@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { batchFileUrl, batchLrcUrl, batchZipUrl, cancelBatch, createBatch, watchBatch, type BatchBody } from '../api'
-import { saveToDirectory, triggerDownload, type DirectoryHandle } from '../lib/download'
+import { folderName, saveToDirectory, triggerDownload, type DirectoryHandle } from '../lib/download'
 import type { BatchItemState, BatchState } from '../types'
 
 export type Delivery = 'zip' | 'folder'
@@ -44,7 +44,7 @@ export function useBatch() {
         const dir = r.dir
         setSaved((s) => ({ ...s, [uid]: { status: 'writing' } }))
         writes.current = writes.current.then(() =>
-          saveToDirectory(dir, batchFileUrl(r.id, index), item.filename)
+          saveToDirectory(dir, batchFileUrl(r.id, index), folderName(item))
             .then(async (name) => {
               // Le .lrc prend le même nom de base que l'audio réellement écrit.
               if (item.lrcName) await saveToDirectory(dir, batchLrcUrl(r.id, index), name.replace(/\.[^.]+$/, '.lrc'))

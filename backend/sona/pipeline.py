@@ -517,6 +517,7 @@ class BatchItem:
             "progress": round(self.progress, 3),
             "error": self.error,
             "filename": self.name,
+            "baseName": self.base_name or self.name,
         }
         if self.file and self.status == "done":
             state["size"] = self.file.stat().st_size

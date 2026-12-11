@@ -131,3 +131,12 @@ def test_folder_must_exist(app, tmp_path):
     batch_id = done_batch(app)
     res = app.post("/api/desktop/save-folder", json={"batchId": batch_id, "dir": str(tmp_path / "absent")}, headers=AUTH)
     assert res.status_code == 422
+
+
+def test_batch_state_gives_the_page_the_unnumbered_name(client):
+    """Le mode navigateur numérote lui aussi une seule fois face au dossier choisi."""
+    ids = [ready_track(client)[0] for _ in range(2)]
+    batch_id = client.post("/api/batches", json=batch_body(ids)).json()["id"]
+    items = events(client, f"/api/batches/{batch_id}/events")[-1]["items"]
+    assert [i["filename"] for i in items] == ["Daft Punk - One More Time.mp3", "Daft Punk - One More Time (2).mp3"]
+    assert [i["baseName"] for i in items] == ["Daft Punk - One More Time.mp3"] * 2

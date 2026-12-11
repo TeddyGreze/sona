@@ -41,6 +41,11 @@ export async function freeName(dir: DirectoryHandle, name: string): Promise<stri
   return candidate
 }
 
+/** Nom à demander au dossier : le nom de base du lot, numéroté ensuite une seule fois face au dossier réel. */
+export function folderName(item: { filename: string; baseName?: string }): string {
+  return item.baseName || item.filename
+}
+
 /** Télécharge `url` et l'écrit dans le dossier choisi. Renvoie le nom réellement utilisé. */
 export async function saveToDirectory(dir: DirectoryHandle, url: string, name: string): Promise<string> {
   const res = await fetch(url)
