@@ -17,9 +17,6 @@
   },
   "bundle": {
     "active": true,
-    "targets": [
-      "nsis"
-    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -31,23 +28,6 @@
     "copyright": "© 2026 Teddy Greze",
     "category": "Music",
     "shortDescription": "Télécharger et découper l'audio de vos liens",
-    "longDescription": "Sona récupère l'audio d'un lien (YouTube, SoundCloud…), vous laisse le découper et l'exporte proprement tagué. Tout reste sur votre ordinateur.",
-    "resources": {
-      "resources/backend/": "backend/",
-      "resources/bin/": "bin/",
-      "../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md"
-    },
-    "windows": {
-      "nsis": {
-        "installMode": "perMachine",
-        "languages": [
-          "French"
-        ],
-        "displayLanguageSelector": false
-      },
-      "webviewInstallMode": {
-        "type": "downloadBootstrapper"
-      }
-    }
+    "longDescription": "Sona récupère l'audio d'un lien (YouTube, SoundCloud…), vous laisse le découper et l'exporte proprement tagué. Tout reste sur votre ordinateur."
   }
 }

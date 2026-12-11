@@ -17,6 +17,11 @@ pub fn free_port() -> Result<u16, String> {
     listener.local_addr().map(|a| a.port()).map_err(|e| e.to_string())
 }
 
+/// Port imposé par `SONA_DESKTOP_PORT` (tests de fumée, pare-feu…) : un port non privilégié, toujours sur 127.0.0.1.
+pub fn port_override(value: Option<String>) -> Option<u16> {
+    value?.trim().parse::<u16>().ok().filter(|p| *p >= 1024)
+}
+
 /// La fenêtre ne peut afficher que l'application elle-même.
 pub fn is_app_url(url: &Url, port: u16) -> bool {
     url.scheme() == "http" && url.host_str() == Some("127.0.0.1") && url.port() == Some(port)
@@ -68,6 +73,16 @@ mod tests {
         let port = free_port().unwrap();
         assert!(port > 0);
         assert!(TcpListener::bind(("127.0.0.1", port)).is_ok());
+    }
+
+    #[test]
+    fn port_override_is_strict() {
+        assert_eq!(port_override(Some("47913".into())), Some(47913));
+        assert_eq!(port_override(Some(" 8765 ".into())), Some(8765));
+        for bad in ["80", "0", "70000", "abc", ""] {
+            assert_eq!(port_override(Some(bad.into())), None, "{bad}");
+        }
+        assert_eq!(port_override(None), None);
     }
 
     #[test]

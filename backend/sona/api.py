@@ -174,6 +174,19 @@ class CspReportBody(BaseModel):
     blocked: str = Field(default="", max_length=300)
 
 
+PlayAnswer = Literal["", "maybe", "probably"]
+
+
+class ClientReportBody(BaseModel):
+    """Ce que la page constate dans sa WebView (diagnostic, tests de fumée)."""
+
+    userAgent: str = Field(max_length=500)
+    desktop: bool
+    sourceMime: str = Field(max_length=100)
+    previewChoice: Literal["m4a", "ogg", "wav"] | None
+    canPlay: dict[Literal["webm", "m4a", "ogg", "wav"], PlayAnswer]
+
+
 class DesktopSaveBody(BaseModel):
     kind: Literal["export", "exportLrc", "batchFile", "batchLrc", "zip"]
     id: str = Field(pattern=r"^[0-9a-f]{32}$")
@@ -289,6 +302,7 @@ def create_app(
     app.state.jobs = store
     headers = {**SECURITY_HEADERS, "Content-Security-Policy": content_policy(bool(settings.desktop_token))}
     csp_violations = [0]
+    client_report: list[dict | None] = [None]
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
@@ -436,7 +450,13 @@ def create_app(
             "dataDir": str(userdata.root),
             "errors": recent_errors.list(),
             "cspViolations": csp_violations[0],
+            "client": client_report[0],
         }
+
+    @app.post("/api/diagnostics/client", status_code=204)
+    async def client_diagnostics(body: ClientReportBody) -> Response:
+        client_report[0] = body.model_dump()
+        return Response(status_code=204)
 
     @app.post("/api/diagnostics/csp", status_code=204)
     async def csp_report(body: CspReportBody) -> Response:

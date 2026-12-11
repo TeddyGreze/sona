@@ -61,7 +61,10 @@ pub struct Backend {
 impl Backend {
     pub fn start(resource_dir: Option<PathBuf>) -> Result<Self, String> {
         let backend = Backend {
-            port: security::free_port()?,
+            port: match security::port_override(std::env::var("SONA_DESKTOP_PORT").ok()) {
+                Some(port) => port,
+                None => security::free_port()?,
+            },
             token: security::new_token(),
             launch: Launch::resolve(resource_dir)?,
             child: Mutex::new(None),

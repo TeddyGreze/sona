@@ -18,6 +18,9 @@ from sona.extract import friendly_error
         ("ERROR: Unable to download webpage: <urlopen error [Errno 11001] getaddrinfo failed>", "connexion"),
         ("ERROR: [youtube] abc: Join this channel to get access to members-only content", "membres"),
         ("ERROR: something totally unexpected", "Impossible de récupérer"),
+        ("ERROR: [generic] Example: Unable to download webpage: HTTP Error 403: Forbidden (caused by <HTTPError 403: Forbidden>)",
+         "refusé l'accès"),
+        ("ERROR: [soundcloud] x: Unable to download JSON metadata: HTTP Error 429: Too Many Requests", "trop de demandes"),
     ],
 )
 def test_friendly_error(message, expected):

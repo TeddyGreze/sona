@@ -18,7 +18,7 @@ def main() -> None:
     out = RELEASE / "bundle" / "portable" / f"Sona_{version}_x64-portable.zip"
     out.parent.mkdir(parents=True, exist_ok=True)
     entries = [RELEASE / "sona.exe", RELEASE / "THIRD-PARTY-NOTICES.md"]
-    for folder in ("backend", "bin"):
+    for folder in ("backend", "bin", "licenses"):
         entries += sorted(p for p in (RELEASE / folder).rglob("*") if p.is_file())
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for path in entries:

@@ -19,7 +19,37 @@ dépasse et l'exporter proprement tagué. Collez un lien, ajustez, exportez.
 - **Plusieurs pistes** : file d'attente, playlists, export en `.zip` ou directement dans un dossier.
 - **Local et discret** : tout tourne sur `127.0.0.1`, interface en clair et en sombre.
 
-## Installation
+## Télécharger
+
+L'application de bureau embarque tout ce qu'il faut (Python, FFmpeg, Deno) : rien d'autre à installer. Prenez le
+fichier de votre système dans la [dernière version](https://github.com/TeddyGreze/sona/releases/latest).
+
+| Système | Fichier |
+|---|---|
+| Windows 10 et 11 (64 bits) | `Sona_…_x64-setup.exe` (installateur) ou `Sona_…_x64-portable.zip` (sans installation) |
+| macOS 11 ou plus récent, Apple Silicon (M1, M2…) | `Sona_…_aarch64.dmg` |
+| macOS 11 ou plus récent, Intel | `Sona_…_x64.dmg` |
+| Linux 64 bits (Ubuntu 22.04+, Debian 12+, Fedora 36+…) | `Sona_…_amd64.AppImage` ou `Sona_…_amd64.deb` |
+
+**Pourquoi un avertissement à la première ouverture ?** Sona n'est pas signé par un certificat payant (plusieurs
+centaines d'euros par an chez Microsoft et Apple). Le système ne connaît donc pas encore l'éditeur et prévient par
+prudence. Le code est public, chaque version est construite par GitHub Actions à partir de ce dépôt, et les
+empreintes SHA-256 sont publiées avec les fichiers (`SHA256SUMS.txt`).
+
+- **Windows** : SmartScreen affiche « Windows a protégé votre ordinateur ». Cliquez sur **Informations
+  complémentaires**, puis **Exécuter quand même**. L'installateur demande ensuite l'autorisation d'installer dans
+  Program Files ; le zip portable, lui, se lance sans droits d'administrateur.
+- **macOS** : ouvrez le `.dmg` et glissez Sona dans Applications. Au premier lancement, macOS refuse de l'ouvrir :
+  allez dans **Réglages Système › Confidentialité et sécurité**, puis cliquez sur **Ouvrir quand même** en face de
+  Sona (il faut l'avoir lancé une fois). Ou, dans le Terminal : `xattr -dr com.apple.quarantine /Applications/Sona.app`.
+- **Linux** : l'AppImage contient sa propre WebKitGTK ; rendez-la exécutable (`chmod +x Sona_*.AppImage`) puis
+  lancez-la. Sur Ubuntu 22.04 et plus, elle a besoin de FUSE 2 (`sudo apt install libfuse2`, ou `libfuse2t64` à
+  partir de 24.04). Le paquet `.deb` s'installe avec `sudo apt install ./Sona_*.deb` et tire WebKitGTK 4.1 et
+  GStreamer depuis votre distribution.
+
+Vos réglages restent dans votre dossier utilisateur et ne sont pas effacés par une désinstallation.
+
+## Installer depuis les sources
 
 Il faut [uv](https://docs.astral.sh/uv/) (Python et ses dépendances), [Node.js](https://nodejs.org/) 20 ou
 plus récent, et [ffmpeg](https://ffmpeg.org/).
@@ -72,7 +102,8 @@ Réglages, cookies éventuels et clé AcoustID restent hors du dépôt : `%LOCAL
 
 ## Mettre à jour yt-dlp
 
-Les plateformes changent souvent ; si un lien qui marchait échoue, commencez par :
+Les plateformes changent souvent ; si un lien qui marchait échoue, mettez yt-dlp à jour. Dans l'application de
+bureau : **Réglages › Mises à jour** (vérification d'intégrité, auto-test, retour arrière automatique). Depuis les sources :
 
 ```sh
 uv sync --upgrade-package yt-dlp

@@ -135,6 +135,10 @@ _ERROR_RULES: list[tuple[tuple[str, ...], str]] = [
       "not found", "account associated with this video has been terminated"),
      "Ce contenu n'existe plus ou a été supprimé."),
     (("unsupported url",), "Ce site n'est pas pris en charge."),
+    # Avant les règles « connexion » : le site répond, mais refuse (le réseau de l'utilisateur n'y est pour rien).
+    (("http error 429", "too many requests"), "Le site reçoit trop de demandes de votre part : réessayez dans un moment."),
+    (("http error 403", "403: forbidden"),
+     "Le site a refusé l'accès à ce lien. Réessayez plus tard, ou importez vos cookies s'il demande une connexion."),
     (("live event will begin", "premieres in", "is_upcoming"), "Ce direct n'a pas encore commencé."),
     (("requested format is not available", "no video formats found", "no formats"),
      "Aucune piste audio n'est disponible pour ce lien."),

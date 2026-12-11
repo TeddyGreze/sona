@@ -25,10 +25,14 @@ for dist in ("sona", "yt-dlp", "yt-dlp-ejs", "certifi", "websockets", "requests"
     datas += copy_metadata(dist)
 
 # Toute la bibliothèque standard : une future version de yt-dlp peut en importer un module jusque-là inutilisé.
+# Exclus partout : interfaces graphiques, tests, outils de développement.
 EXCLUDED_STDLIB = {"tkinter", "turtle", "turtledemo", "idlelib", "test", "lib2to3", "ensurepip", "venv", "pydoc_data",
-                   "curses", "readline", "msilib", "nis", "ossaudiodev", "spwd", "crypt", "tty", "pty", "termios", "grp",
-                   "pwd", "fcntl", "resource", "syslog", "posix", "_curses", "_tkinter"}
-hiddenimports += sorted(m for m in sys.stdlib_module_names if m not in EXCLUDED_STDLIB and not m.startswith("_"))
+                   "_tkinter", "msilib", "nis", "ossaudiodev", "spwd"}
+# Seulement absents des imports cachés : modules d'un autre système (sous Unix, posix, pwd, fcntl… sont vitaux).
+OTHER_SYSTEM = ({"posix", "pwd", "grp", "fcntl", "termios", "resource", "syslog", "tty", "pty", "curses", "readline", "crypt"}
+                if sys.platform == "win32" else {"nt", "winreg", "winsound", "msvcrt"})
+hiddenimports += sorted(m for m in sys.stdlib_module_names
+                        if m not in EXCLUDED_STDLIB | OTHER_SYSTEM and not m.startswith("_"))
 
 a = Analysis(
     [str(Path(SPECPATH) / "entry.py")],
