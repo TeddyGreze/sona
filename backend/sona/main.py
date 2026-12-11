@@ -75,14 +75,37 @@ def wait_for_exit(pid: int) -> None:
         finally:
             kernel32.CloseHandle(handle)
         return
+    watching_parent = pid == os.getppid()
     while True:
+        if watching_parent and os.getppid() != pid:
+            return  # parent disparu : on a été rattaché à un autre processus, même s'il n'est pas encore récolté
         try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return
-        except PermissionError:
-            pass
-        time.sleep(0.5)
+            if os.waitpid(pid, os.WNOHANG)[0]:
+                return  # notre enfant, terminé : récolté (sinon il resterait « zombie » indéfiniment)
+        except ChildProcessError:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            except PermissionError:
+                pass
+            if _is_zombie(pid):
+                return
+        time.sleep(0.2)
+
+
+def _is_zombie(pid: int) -> bool:
+    """Un processus terminé mais pas encore récolté par son parent existe toujours pour os.kill(pid, 0)."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="ascii", errors="replace") as f:
+            return f.read().rsplit(")", 1)[-1].split()[0] == "Z"
+    except OSError:
+        pass
+    try:
+        out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=5, check=False)
+        return out.stdout.strip().startswith("Z")
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def _stop(child: Child) -> None:
