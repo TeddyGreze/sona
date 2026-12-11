@@ -160,6 +160,14 @@ def test_youtube_forced_wait_is_exposed(client, monkeypatch):
     monkeypatch.setattr(
         extract, "analyze", lambda url, as_playlist=False, cookies=None: extract.AnalyzeResult("track", dict(INFO, available_at=wait_until))
     )
+    instant_download = extract.download
+
+    def slow_download(*args, **kwargs):
+        # Un téléchargement instantané peut s'achever avant que le flux d'événements ne montre l'état « downloading ».
+        time.sleep(0.5)
+        return instant_download(*args, **kwargs)
+
+    monkeypatch.setattr(extract, "download", slow_download)
     _, states = ready_track(client)
     downloading = [s for s in states if s["status"] == "downloading"]
     assert downloading and downloading[0]["waitUntil"] == wait_until

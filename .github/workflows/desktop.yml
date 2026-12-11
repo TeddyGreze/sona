@@ -123,18 +123,26 @@ jobs:
             if file -b "$f" | grep -q 'Mach-O'; then echo "$f"; fi
           done > macho.txt
           echo "$(wc -l < macho.txt) binaires Mach-O à signer"
-          bash desktop/scripts/ci_step.sh "Signature ad-hoc" bash -c 'while IFS= read -r f; do
-            out=$(codesign --force --deep -s - "$f" 2>&1) || { echo "ÉCHEC de la signature : $f"; echo "$out"; file "$f"; exit 1; }
-          done < macho.txt; echo "signés"'
-          bash desktop/scripts/ci_step.sh "Vérification des signatures" bash -c 'while IFS= read -r f; do
-            out=$(codesign --verify --strict "$f" 2>&1) || { echo "ÉCHEC de la vérification : $f"; echo "$out"; exit 1; }
-          done < macho.txt; echo "vérifiés"'
+          # Les binaires rangés dans un pseudo-framework (Python.framework de PyInstaller) sont signés via une copie
+          # hors du dossier : en place, codesign le prend pour un bundle incomplet (« bundle format is ambiguous »).
+          # La signature est inscrite dans le binaire : elle reste valable une fois remis à sa place.
+          bash desktop/scripts/ci_step.sh "Signature ad-hoc" bash -c 'tmp=$(mktemp -d); while IFS= read -r f; do
+            target="$f"; case "$f" in *.framework/*) target="$tmp/$(basename "$f")"; cp -p "$f" "$target";; esac
+            out=$(codesign --force --deep -s - "$target" 2>&1) || { echo "ÉCHEC de la signature : $f"; echo "$out"; file "$f"; exit 1; }
+            out=$(codesign --verify --strict "$target" 2>&1) || { echo "ÉCHEC de la vérification : $f"; echo "$out"; exit 1; }
+            [ "$target" = "$f" ] || cp -p "$target" "$f"
+          done < macho.txt; echo "signés et vérifiés"'
 
       - name: Application (Tauri)
         working-directory: desktop
+        env:
+          # linuxdeploy : son strip ne connaît pas les sections des bibliothèques récentes (Python 3.14…), et il
+          # tourne lui-même en AppImage (sans FUSE sur les runners, on l'extrait).
+          NO_STRIP: "true"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
           npm ci
-          bash ../desktop/scripts/ci_step.sh "Application Tauri" npx tauri build
+          bash ../desktop/scripts/ci_step.sh "Application Tauri" npx tauri build ${{ runner.os == 'Linux' && '--verbose' || '' }}
       - name: Zip portable (Windows)
         if: runner.os == 'Windows'
         run: uv run --frozen python desktop/scripts/make_portable.py
