@@ -8,11 +8,12 @@ Les textes de licence sont dans le dossier `licenses` de l'application.
 | Système | Build | Licence | Source |
 |---|---|---|---|
 | Windows x64 | FFmpeg 8.1.4, FFmpeg-Builds, bibliothèques partagées | LGPL 2.1 ou ultérieure (`licenses/ffmpeg-LICENSE.txt`) | https://github.com/FFmpeg-Builds/FFmpeg-Builds |
-| Linux x64 | FFmpeg 8.1.4, FFmpeg-Builds, bibliothèques partagées | LGPL 2.1 ou ultérieure (`licenses/ffmpeg-LICENSE.txt`) | https://github.com/FFmpeg-Builds/FFmpeg-Builds |
+| Linux x64 | FFmpeg 8.1.4, FFmpeg-Builds, statique | LGPL 2.1 ou ultérieure (`licenses/ffmpeg-LICENSE.txt`) | https://github.com/FFmpeg-Builds/FFmpeg-Builds |
 | macOS (Apple Silicon et Intel) | FFmpeg 9.1, martin-riedl.de, statique | **GPL v3** (`licenses/ffmpeg-COPYING.GPLv3.txt`) | https://ffmpeg.martin-riedl.de |
 
-Sous Windows et Linux, FFmpeg est utilisé sous forme de bibliothèques partagées non modifiées : vous pouvez les
-remplacer par vos propres versions compatibles (dossier `bin` sous Windows, `lib` sous Linux).
+FFmpeg est utilisé tel quel, comme programme séparé (`ffmpeg`, `ffprobe`) que Sona lance ; il n'est pas lié au code
+de Sona. Sous Windows, ses bibliothèques partagées non modifiées (dossier `bin`) peuvent être remplacées par vos
+propres versions compatibles ; sous Linux et macOS, ce sont des programmes autonomes, remplaçables de la même façon.
 
 Sous macOS, les binaires sont distribués sous GPL v3, sans modification. Le code source correspondant est celui de
 FFmpeg 9.1 (https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) et des bibliothèques listées par

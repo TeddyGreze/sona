@@ -52,13 +52,16 @@ jobs:
         run: |
           uv sync --frozen
           # Un test bloqué échoue au bout de 120 s avec sa pile, au lieu de bloquer tout le job.
-          bash desktop/scripts/ci_step.sh "Tests Python" uv run --with pytest-timeout pytest -q --timeout=120 -rfE --durations=10
+          uv run --with pytest-timeout pytest -q --timeout=120 -rfE --durations=10
       - name: Interface
         run: |
           npm --prefix frontend ci
           npm --prefix frontend test
       - name: Enveloppe Rust
-        run: cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib
+        run: |
+          # tauri-build vérifie que les dossiers de ressources déclarés existent ; ils ne sont remplis qu'au build.
+          mkdir -p desktop/src-tauri/resources/{backend,bin,licenses}
+          cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib
 
   build:
     name: ${{ matrix.label }}
@@ -96,7 +99,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          bash desktop/scripts/ci_step.sh "Dépendances Linux" sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
             libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf file xvfb libfuse2 \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good
       - name: Binaires épinglés (cache)
@@ -110,11 +113,11 @@ jobs:
           npm --prefix frontend ci
           npm --prefix frontend run build
       - name: Binaires embarqués (ffmpeg, ffprobe, Deno ; SHA-256 vérifiés)
-        run: bash desktop/scripts/ci_step.sh "Binaires embarqués" uv run --frozen python desktop/scripts/fetch_binaries.py ${{ matrix.target }} desktop/src-tauri/resources
+        run: uv run --frozen python desktop/scripts/fetch_binaries.py ${{ matrix.target }} desktop/src-tauri/resources
       - name: Backend figé (PyInstaller --onedir)
         run: |
           uv sync --frozen
-          bash desktop/scripts/ci_step.sh "Backend figé" uv run --frozen python desktop/scripts/build_backend.py
+          uv run --frozen python desktop/scripts/build_backend.py
       - name: Signature ad-hoc des binaires embarqués (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -126,12 +129,14 @@ jobs:
           # Les binaires rangés dans un pseudo-framework (Python.framework de PyInstaller) sont signés via une copie
           # hors du dossier : en place, codesign le prend pour un bundle incomplet (« bundle format is ambiguous »).
           # La signature est inscrite dans le binaire : elle reste valable une fois remis à sa place.
-          bash desktop/scripts/ci_step.sh "Signature ad-hoc" bash -c 'tmp=$(mktemp -d); while IFS= read -r f; do
+          tmp=$(mktemp -d)
+          while IFS= read -r f; do
             target="$f"; case "$f" in *.framework/*) target="$tmp/$(basename "$f")"; cp -p "$f" "$target";; esac
-            out=$(codesign --force --deep -s - "$target" 2>&1) || { echo "ÉCHEC de la signature : $f"; echo "$out"; file "$f"; exit 1; }
-            out=$(codesign --verify --strict "$target" 2>&1) || { echo "ÉCHEC de la vérification : $f"; echo "$out"; exit 1; }
+            codesign --force --deep -s - "$target" || { echo "::error::Signature impossible : $f"; exit 1; }
+            codesign --verify --strict "$target" || { echo "::error::Signature invalide : $f"; exit 1; }
             [ "$target" = "$f" ] || cp -p "$target" "$f"
-          done < macho.txt; echo "signés et vérifiés"'
+          done < macho.txt
+          echo "binaires signés et vérifiés"
 
       - name: Application (Tauri)
         working-directory: desktop
@@ -142,7 +147,7 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
           npm ci
-          bash ../desktop/scripts/ci_step.sh "Application Tauri" npx tauri build ${{ runner.os == 'Linux' && '--verbose' || '' }}
+          npx tauri build
       - name: Zip portable (Windows)
         if: runner.os == 'Windows'
         run: uv run --frozen python desktop/scripts/make_portable.py

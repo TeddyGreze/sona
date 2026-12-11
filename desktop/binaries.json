@@ -1,5 +1,5 @@
 {
-  "_doc": "Binaires embarqués par cible, versions et SHA-256 épinglés, vérifiés par scripts/fetch_binaries.py. Destinations relatives au dossier des ressources (bin/, lib/, licenses/). Motif « re: » = expression régulière. FFmpeg : LGPL sous Windows et Linux (FFmpeg-Builds), GPL v3 sous macOS (martin-riedl.de, seule source macOS ARM redistribuable trouvée : celle de ffmpeg-static est compilée avec --enable-nonfree). Runtime JS : Deno (QuickJS-ng mesuré 2,5 à 3,5 s plus lent par analyse YouTube).",
+  "_doc": "Binaires embarqués par cible, versions et SHA-256 épinglés, vérifiés par scripts/fetch_binaries.py. Destinations relatives au dossier des ressources (bin/, licenses/). Motif « re: » = expression régulière. FFmpeg : LGPL sous Windows et Linux (FFmpeg-Builds), GPL v3 sous macOS (martin-riedl.de, seule source macOS ARM redistribuable trouvée : celle de ffmpeg-static est compilée avec --enable-nonfree). Runtime JS : Deno (QuickJS-ng mesuré 2,5 à 3,5 s plus lent par analyse YouTube).",
   "windows-x86_64": [
     {
       "name": "ffmpeg", "version": "8.1.4 (LGPL 2.1+, bibliothèques partagées)", "license": "LGPL-2.1-or-later",
@@ -22,10 +22,10 @@
   ],
   "linux-x86_64": [
     {
-      "name": "ffmpeg", "version": "8.1.4 (LGPL 2.1+, bibliothèques partagées, glibc 2.28+)", "license": "LGPL-2.1-or-later",
-      "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n8.1.4-18-g22b33bc196-linux64-lgpl-shared-8.1.tar.xz",
-      "sha256": "4c6042955bc48c299a07c17d9f9f237ff68fec0193ce9c48191ade6bec06beb2",
-      "extract": {"*/bin/ffmpeg": "bin/", "*/bin/ffprobe": "bin/", "re:.*/lib/lib[a-z0-9]+\\.so\\.[0-9]+$": "lib/", "*/LICENSE.txt": "licenses/ffmpeg-LICENSE.txt"}
+      "name": "ffmpeg", "version": "8.1.4 (LGPL 2.1+, statique, glibc 2.28+)", "license": "LGPL-2.1-or-later",
+      "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n8.1.4-18-g22b33bc196-linux64-lgpl-8.1.tar.xz",
+      "sha256": "d0d439339ef692c9fc8ad624028a546c9e7c3fc32740cdbd54e30e310ea2ff57",
+      "extract": {"*/bin/ffmpeg": "bin/", "*/bin/ffprobe": "bin/", "*/LICENSE.txt": "licenses/ffmpeg-LICENSE.txt"}
     },
     {
       "name": "deno", "version": "2.9.9", "license": "MIT",

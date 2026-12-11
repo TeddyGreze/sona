@@ -2,8 +2,7 @@
 
     python desktop/scripts/fetch_binaries.py windows-x86_64 desktop/src-tauri/resources
 
-Le dossier de destination reçoit bin/, licenses/ et, sous Linux, lib/ (bibliothèques partagées de FFmpeg, trouvées
-par ffmpeg via $ORIGIN/../lib). Les archives sont gardées dans desktop/.cache/downloads.
+Le dossier de destination reçoit bin/ et licenses/. Les archives sont gardées dans desktop/.cache/downloads.
 """
 
 from __future__ import annotations

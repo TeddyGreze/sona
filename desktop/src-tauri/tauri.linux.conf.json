@@ -8,8 +8,7 @@
       "resources/backend/": "backend/",
       "resources/bin/": "bin/",
       "resources/licenses/": "licenses/",
-      "../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md",
-      "resources/lib/": "lib/"
+      "../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md"
     },
     "linux": {
       "appimage": {
